@@ -1,48 +1,65 @@
 # HUD_Waveshare_S3_ver2
 
-Firmware **1.0.1** for the Waveshare ESP32-S3-Touch-LCD-3.49 V2. The default platform is the Audi A4 B9 (MLB-Evo, I-CAN). For MQB (Comfort CAN), select `HUD_PLATFORM_MQB` in `hud_config.h`.
+Firmware **1.1.0** for the Waveshare ESP32-S3-Touch-LCD-3.49 V2. The default platform is the Audi A4 B9 (MLB-Evo, I-CAN). For MQB (Comfort CAN), select `HUD_PLATFORM_MQB` in `hud_config.h`.
 
 [Русская версия](README_ru.md)
 
+The HUD receives vehicle data **directly over CAN through its own transceiver** or **over BLE from an external CAN sniffer or gateway**. [Data source settings](#data-sources).
+
 ## 640×172 display
+
+### Standard mode
 
 - The left area shows a generated view of the upcoming maneuver with lanes, distance and the next street name. The recommended route is white. A black lane arrow marks the primary direction within the route and gray marks an alternate direction. Narrow lanes use thinner arrows.
 - The center shows vehicle speed with the unit aligned to the top of the digits. A red outline indicates excess speed. The speed-limit sign or camera sits at the bottom edge.
 - The right area shows ACC, Lane Assist, the speed limiter and red Side Assist triangles.
 - Turn indicators are green and hazards are red. Pre sense and open doors, hood or tailgate occupy the navigation area. Brightness follows ambient light and the vehicle dimmer.
 
-![Simulator frames at 640×172](preview/HUD_Waveshare_S3_ver2_1.0.1_Simulator.png)
+![Standard HUD layout at 640×172 with lane guidance and a road sign](preview/hud-1.1.0-normal.png)
+
+### Full-height speed mode
+
+Tap the display once at any speed to switch modes. Tap again to return to the standard layout. In the Windows simulator, single-click the HUD display.
+
+- **Center:** speed digits use the full 172 px height. A red outline indicates excess speed. The speed unit, road sign and camera icon are hidden in this layout.
+- **Left:** remaining distance and a smoothed white maneuver arrow or route through a roundabout. Street names and lane markings are hidden.
+- **Right:** ACC, Lane Assist, speed limiter and Side Assist fit within 135 px. At least 2 px separate the Side Assist triangles from the Lane Assist lines.
+- **Cameras:** the audio alert remains available when cameras and alerts are enabled in settings. The active camera limit continues to affect the red outline.
+
+![Full-height speed mode, right turn and 200 km/h with a red outline](preview/hud-1.1.0-full-speed-turn.png)
+
+![Full-height speed mode, route through a roundabout](preview/hud-1.1.0-full-speed-roundabout.png)
 
 ## Settings menu
 
 Double-tap while stationary. The first page contains volume, overspeed margin, VZE signs, PSD limits, cameras and camera alerts. The second page has language, km/miles, light sensor calibration and the firmware version. Settings are stored in NVS.
 
-## Architecture
+## Data sources
 
-```
-Audi I-CAN on MLB-Evo / Comfort CAN on MQB (500 kbit/s)
-      │  TWAI LISTEN_ONLY
-      ▼
-┌────────────────────────────┐      BLE, NimBLE          ┌───────────────────────────────┐
-│ Sniffer                    │  ACL stream of raw frames │ HUD (this project)            │
-│ ESP32-S3 + TJA1051T/3      │ ────────────────────────► │ Waveshare ESP32-S3 3.49"      │
-│ logs everything to SD      │ ◄──────────────────────── │ decodes frames → HudData      │
-│ filters by the HUD's ACL   │   rule list (ACL)         │ LVGL 8 draws the screen       │
-└────────────────────────────┘                           └───────────────────────────────┘
+```mermaid
+flowchart LR
+    CAN["Vehicle CAN bus"] --> PAL["Transceiver on the HUD"]
+    CAN --> GW["External sniffer or gateway"]
+    PAL -->|TWAI| HUD["HUD decoder"]
+    GW -->|BLE| HUD
 ```
 
-- **The sniffer decodes nothing.** It forwards raw CAN frames that pass the filter sent
-  by the HUD. All decoding happens in the HUD (`can_decode.c`).
-- The HUD rewrites the rule list after **every** connection: the sniffer clears it when the
-  client disconnects.
-- The source is selected in `hud_config.h` (`HUD_DATA_SOURCE`). Default `HUD_SRC_AUTO`: both run;
-  while the own CAN Pal transceiver receives frames it is used and BLE is disconnected; when CAN goes quiet
-  the HUD connects to the sniffer / gateway over BLE. Frames from both go into the same `can_decode_frame()`.
+Set `HUD_DATA_SOURCE` in [`hud_config.h`](HUD_Waveshare_S3_ver2/hud_config.h) before building.
+
+| Value | How the HUD receives data |
+|---|---|
+| `HUD_SRC_TWAI` | Directly from the vehicle bus through a transceiver wired to the HUD, such as the Adafruit CAN Pal. The display and transceiver are sufficient. [Transceiver wiring](#own-transceiver-adafruit-can-pal-5708-tja1051t3). |
+| `HUD_SRC_BLE` | An external sniffer or gateway reads the vehicle CAN bus and sends filtered frames to the HUD over BLE. The HUD itself only needs a power connection. [Sniffer and BLE gateway](https://github.com/WARMW00D/esp32-CAN-sniffer-logger-screener). |
+| `HUD_SRC_AUTO` **(default)** | Direct CAN takes priority. While frames arrive over TWAI, the HUD uses them and disconnects BLE. If local CAN traffic stops, the HUD connects to an available external sniffer or gateway over BLE. |
+| `HUD_SRC_FAKE` | Built-in frame generator for bench testing. |
+
+Both paths share the `can_decode_frame()` decoder. CAN reception on the vehicle is passive (`LISTEN_ONLY`). On each BLE connection, the HUD sends its ACL filter list again and the gateway forwards matching raw frames. Signal decoding and BAP reassembly take place on the HUD.
 
 ### Threads inside the HUD
 
 | Where | What it does |
 |---|---|
+| TWAI task | Receives frames directly from the HUD transceiver and passes them to `can_decode_frame()` |
 | `ble_can` task (core 1) | Scan, connect, write the ACL. The notify callback parses batches and calls `can_decode_frame()` |
 | `can_decode.c` | Extracts signals and reassembles BAP into `HudData` under a `portMUX`, with a timestamp per field |
 | LVGL task (core 0) | An `lv_timer` takes a `hud_data_snapshot()` every 50 ms and updates the widgets |
@@ -59,9 +76,9 @@ could produce a "negative" age and make a field flicker.
 | Part | What |
 |---|---|
 | Display | Waveshare **ESP32-S3-Touch-LCD-3.49 V2**, 172×640, used in landscape as 640×172 |
+| Own CAN transceiver | Adafruit CAN Pal (5708, TJA1051T/3) — for a direct CAN connection at the HUD |
 | Sniffer | ESP32-S3 (Super Mini or WROOM) + TJA1051T/3 transceiver, sniffer firmware **2.6.0+** (ACL protocol) — [esp32-CAN-sniffer-logger-screener](https://github.com/WARMW00D/esp32-CAN-sniffer-logger-screener) |
 | BLE gateway | Simplified HUD-only version of the sniffer: ESP32-S3 Super Mini + TJA1051T/3, no SD or RTC, powered from ACC. Same BLE protocol — described in the same [repository](https://github.com/WARMW00D/esp32-CAN-sniffer-logger-screener) |
-| Own CAN transceiver | Adafruit CAN Pal (5708, TJA1051T/3) — optional, instead of the BLE sniffer / gateway, see below |
 | Power | DC-DC 12 V → 5 V (3 A or more) from an ACC-switched line, through a 1–2 A fuse |
 | Bench | Log player on ESP32-S3-WROOM CAM: replays a recorded log from SD over BLE with the same UUIDs and ACL as the sniffer |
 
@@ -157,7 +174,7 @@ In the Arduino IDE: **Tools → Partition Scheme → "16M Flash (3MB APP/9.9MB F
 Open `HUD_Waveshare_S3_ver2/HUD_Waveshare_S3_ver2.ino` in the Arduino IDE, select the board and port, build and
 flash. Serial runs at 115200.
 
-If you use the BLE source with pairing, first copy `HUD_Waveshare_S3_ver2/secrets.example.h` to `secrets.h` in the same folder and set `BLE_PASSKEY` (see "Passkey pairing" below). Without `secrets.h` the sketch still builds; pairing protection is off.
+If you use the BLE source with pairing, first copy `HUD_Waveshare_S3_ver2/secrets.example.h` to `secrets.h` in the same folder and set `BLE_PASSKEY` (see the sniffer settings). Without `secrets.h` the sketch still builds; pairing protection is off.
 
 ---
 
@@ -188,7 +205,7 @@ Mobile cameras / tripods are not in the Datakam base and are not supported (they
 
 ## CAN frames
 
-The HUD listens passively through its own CAN transceiver or a [BLE sniffer](https://github.com/WARMW00D/esp32-CAN-sniffer-logger-screener).
+The table describes vehicle CAN frames. The HUD decoder uses the same signals over direct CAN and BLE.
 
 | ID | Purpose |
 |---|---|
@@ -264,7 +281,7 @@ If you do not agree with these terms, do not build or use the Project.
 ## Credits
 
 - Developed with the help of **Claude** (Anthropic).
-- [esp32-CAN-sniffer-logger-screener](https://github.com/WARMW00D/esp32-CAN-sniffer-logger-screener) — sniffer, logger and BLE gateway, the HUD's data source.
+- [esp32-CAN-sniffer-logger-screener](https://github.com/WARMW00D/esp32-CAN-sniffer-logger-screener) — sniffer, logger and BLE gateway for connecting the HUD over Bluetooth.
 - [opendbc](https://github.com/commaai/opendbc) — layouts of `LDW_02` and other
   VW MLB/MQB frames.
 - openpilot — meaning of the Lane Assist signals.

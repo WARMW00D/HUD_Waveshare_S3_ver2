@@ -52,7 +52,7 @@ rem ---- HUD firmware sources, unchanged ----
 echo [2/3] HUD firmware sources...
 set "OBJS="
 rem Include all firmware fonts, including the startup screen.
-for %%F in ("!FW!/psd_speedlimit.c" "!FW!/cam_alert.c" "!FW!/hud_images.c" "!FW!/hud_min_images.c" "!FW!/hud_nav_images.c" "!FW!/hud_nav_road.c" "!FW!/hud_sounds.c" "!FW!/hud_font_mcam.c" "!FW!/hud_font_mcdisc2.c" "!FW!/hud_font_mcdisc3.c" "!FW!/hud_font_mdist.c" "!FW!/hud_font_menu.c" "!FW!/hud_font_msign2.c" "!FW!/hud_font_msign3.c" "!FW!/hud_font_mspeed.c" "!FW!/hud_font_mstreet.c" "!FW!/hud_font_munit20.c" "!FW!/hud_font_munit22.c" "!FW!/hud_font_splash.c" "!FW!/hud_font_splash_sub.c") do (
+for %%F in ("!FW!/psd_speedlimit.c" "!FW!/cam_alert.c" "!FW!/hud_images.c" "!FW!/hud_min_images.c" "!FW!/hud_nav_images.c" "!FW!/hud_nav_road.c" "!FW!/hud_sounds.c" "!FW!/hud_font_mcam.c" "!FW!/hud_font_mcdisc2.c" "!FW!/hud_font_mcdisc3.c" "!FW!/hud_font_mdist.c" "!FW!/hud_font_menu.c" "!FW!/hud_font_msign2.c" "!FW!/hud_font_msign3.c" "!FW!/hud_font_mspeed.c" "!FW!/hud_font_fullspeed.c" "!FW!/hud_font_mstreet.c" "!FW!/hud_font_munit20.c" "!FW!/hud_font_munit22.c" "!FW!/hud_font_splash.c" "!FW!/hud_font_splash_sub.c") do (
   %CC% %CF% -w -c "!FW!/%%~nxF" -o "build/%%~nF.o" || exit /b 1
   set "OBJS=!OBJS! build/%%~nF.o"
 )

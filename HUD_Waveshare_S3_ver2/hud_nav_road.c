@@ -26,6 +26,9 @@ typedef struct {
 static RoadBuffer *buffer;
 static lv_img_dsc_t image;
 static const NavImg *last_icon;
+static bool last_arrow_only;
+static bool smooth_arrow;
+static lv_area_t last_arrow_bounds;
 static struct {
     bool measuring;
     float left, right;
@@ -79,34 +82,51 @@ static void raster_polygon(const Point *points, unsigned n, const lv_color_t *co
         top = fminf(top, p[i].y);
         bottom = fmaxf(bottom, p[i].y);
     }
-    int first = (int)fmaxf(0, ceilf(top - .5f));
-    int end = (int)fminf(ROAD_H, ceilf(bottom - .5f));
+    int samples = smooth_arrow ? 2 : 1;
+    int first = (int)fmaxf(0, smooth_arrow ? floorf(top) : ceilf(top - .5f));
+    int end = (int)fminf(ROAD_H, ceilf(smooth_arrow ? bottom : bottom - .5f));
     for (int y = first; y < end; ++y) {
-        float center = y + .5f, left = INFINITY, right = -INFINITY;
-        float left_opacity = 255, right_opacity = 255;
-        for (unsigned i = 0, j = n - 1; i < n; j = i++) {
-            Point a = p[j], b = p[i];
-            if ((a.y > center) == (b.y > center)) continue;
-            float y_offset = center - a.y, height = b.y - a.y;
-            float x = a.x + y_offset * (b.x - a.x) / height;
-            float alpha = opacity ? opacity[j] + y_offset * (opacity[i] - opacity[j]) / height : 255;
-            if (x < left) { left = x; left_opacity = alpha; }
-            if (x > right) { right = x; right_opacity = alpha; }
-        }
-        if (!(left < right)) continue;
-        int x0 = (int)fmaxf(0, ceilf(left - .5f));
-        int x1 = (int)fminf(ROAD_W, ceilf(right - .5f));
-        float step = opacity ? (right_opacity - left_opacity) / (right - left) : 0;
-        for (int x = x0; x < x1; ++x) {
-            unsigned i = y * ROAD_W + x;
-            uint8_t alpha = (uint8_t)(left_opacity + (x + .5f - left) * step + .5f);
-            if (color) {
-                if (alpha == 255) buffer->pixels[i] = *color;
-                else if (alpha != 0)
-                    buffer->pixels[i] = lv_color_mix(*color, buffer->pixels[i],
-                                                    (uint8_t)(255 * ease(alpha / 255.f) + .5f));
-            } else if (alpha > buffer->bed[i]) {
-                buffer->bed[i] = alpha;
+        for (int sample = 0; sample < samples; ++sample) {
+            float center = y + (sample + .5f) / samples, left = INFINITY, right = -INFINITY;
+            float left_opacity = 255, right_opacity = 255;
+            for (unsigned i = 0, j = n - 1; i < n; j = i++) {
+                Point a = p[j], b = p[i];
+                if ((a.y > center) == (b.y > center)) continue;
+                float y_offset = center - a.y, height = b.y - a.y;
+                float x = a.x + y_offset * (b.x - a.x) / height;
+                float alpha = opacity ? opacity[j] + y_offset * (opacity[i] - opacity[j]) / height : 255;
+                if (x < left) { left = x; left_opacity = alpha; }
+                if (x > right) { right = x; right_opacity = alpha; }
+            }
+            if (!(left < right)) continue;
+            float step = opacity ? (right_opacity - left_opacity) / (right - left) : 0;
+            if (smooth_arrow) {
+                /* Две подстроки и точное покрытие пикселя по X. Соседние
+                   полигоны дополняют покрытие на общем крае. */
+                int x0 = (int)fmaxf(0, floorf(left));
+                int x1 = (int)fminf(ROAD_W, ceilf(right));
+                for (int x = x0; x < x1; ++x) {
+                    unsigned i = y * ROAD_W + x;
+                    float lo = fmaxf(x, left), hi = fminf(x + 1, right);
+                    float alpha = left_opacity + ((lo + hi) * .5f - left) * step;
+                    unsigned add = (unsigned)((hi - lo) * ease(alpha / 255.f) * 127.5f + .5f);
+                    buffer->bed[i] = LV_MIN(255, buffer->bed[i] + add);
+                }
+                continue;
+            }
+            int x0 = (int)fmaxf(0, ceilf(left - .5f));
+            int x1 = (int)fminf(ROAD_W, ceilf(right - .5f));
+            for (int x = x0; x < x1; ++x) {
+                unsigned i = y * ROAD_W + x;
+                uint8_t alpha = (uint8_t)(left_opacity + (x + .5f - left) * step + .5f);
+                if (color) {
+                    if (alpha == 255) buffer->pixels[i] = *color;
+                    else if (alpha != 0)
+                        buffer->pixels[i] = lv_color_mix(*color, buffer->pixels[i],
+                                                        (uint8_t)(255 * ease(alpha / 255.f) + .5f));
+                } else if (alpha > buffer->bed[i]) {
+                    buffer->bed[i] = alpha;
+                }
             }
         }
     }
@@ -659,11 +679,11 @@ static void ring_route(float bearing, float sign, float radius, float start_offs
                       ring_project(sub(base, wing))}, 3, &white);
 }
 
-static void roundabout(const HudData *d, unsigned side_count)
+static void roundabout(const HudData *d, unsigned side_count, bool arrow_only)
 {
     unsigned visible_lanes = 0;
     int selected = -1;
-    for (unsigned i = 0; i < d->nav_lane_count; ++i) {
+    for (unsigned i = 0; !arrow_only && i < d->nav_lane_count; ++i) {
         const HudNavLane *lane = &d->nav_lanes[i];
         if (lane->hidden) continue;
         if (lane->recommended && selected < 0) selected = visible_lanes;
@@ -678,49 +698,51 @@ static void roundabout(const HudData *d, unsigned side_count)
     float bearing = d->man_dir * (2 * ring_pi / 256);
     bool ahead = d->man_main == 0x1D;
 
-    Point in = ring_project(ring_polar(0, inner)), out = ring_project(ring_polar(0, outer));
-    for (unsigned i = 1; i <= 96; ++i) {
-        float angle = i * (2 * ring_pi / 96);
-        Point next_in = ring_project(ring_polar(angle, inner));
-        Point next_out = ring_project(ring_polar(angle, outer));
-        polygon((Point[]){in, out, next_out, next_in}, 4, NULL);
-        in = next_in;
-        out = next_out;
-    }
-    ring_arm(ring_pi, outer, 2.2f, entry * .7f, entry);
-    bool drawn[256] = {0};
-    drawn[128] = true;
-    if (!ahead) drawn[d->man_dir] = true;
-    for (unsigned i = 0; i < side_count; ++i) {
-        uint8_t side = d->man_side[i];
-        if (drawn[side]) continue;
-        ring_arm(side * (2 * ring_pi / 256), outer, 2.06f, .16f, .18f);
-        drawn[side] = true;
-    }
-
     Point exit = ring_polar(bearing, 1);
     float exit_length = 1.85f;
     if (exit.y < 0) exit_length = fminf(exit_length, 75 / (-exit.y * (38 * ring_zoom + .24f * 75)));
     exit_length = fminf(exit_length,
                         200 / fmaxf(.01f, 112 * ring_zoom * fabsf(exit.x) - 200 * .24f * exit.y));
-    if (!ahead && d->man_dir != 128) ring_arm(bearing, outer, exit_length + .42f, .19f, .22f);
-
-    color_bed();
-
-    lv_color_t dash = lv_color_hex(0x658593);
-    for (unsigned i = 1; i < visible_lanes; ++i) {
-        float radius = inner + (outer - inner) * i / visible_lanes;
-        for (unsigned j = 0; j < 24; ++j) {
-            float a = j * (2 * ring_pi / 24);
-            ring_marking(radius, a, a + .125f, dash);
+    if (!arrow_only) {
+        Point in = ring_project(ring_polar(0, inner)), out = ring_project(ring_polar(0, outer));
+        for (unsigned i = 1; i <= 96; ++i) {
+            float angle = i * (2 * ring_pi / 96);
+            Point next_in = ring_project(ring_polar(angle, inner));
+            Point next_out = ring_project(ring_polar(angle, outer));
+            polygon((Point[]){in, out, next_out, next_in}, 4, NULL);
+            in = next_in;
+            out = next_out;
         }
-        float lane_offset = (2.f*i / visible_lanes - 1) * entry;
-        float outside_ring = (outer + .02f - .99f) / 1.21f;
-        for (unsigned j = 0; j < 4; ++j) {
-            float start = fmaxf(j / 4.f, outside_ring), end = j / 4.f + .13f;
-            if (start < end)
-                stroke(ring_project((Point){lane_offset * (.7f+.3f*start), -(.99f+1.21f*start)}),
-                       ring_project((Point){lane_offset * (.7f+.3f*end), -(.99f+1.21f*end)}), dash);
+        ring_arm(ring_pi, outer, 2.2f, entry * .7f, entry);
+        bool drawn[256] = {0};
+        drawn[128] = true;
+        if (!ahead) drawn[d->man_dir] = true;
+        for (unsigned i = 0; i < side_count; ++i) {
+            uint8_t side = d->man_side[i];
+            if (drawn[side]) continue;
+            ring_arm(side * (2 * ring_pi / 256), outer, 2.06f, .16f, .18f);
+            drawn[side] = true;
+        }
+
+        if (!ahead && d->man_dir != 128) ring_arm(bearing, outer, exit_length + .42f, .19f, .22f);
+
+        color_bed();
+
+        lv_color_t dash = lv_color_hex(0x658593);
+        for (unsigned i = 1; i < visible_lanes; ++i) {
+            float radius = inner + (outer - inner) * i / visible_lanes;
+            for (unsigned j = 0; j < 24; ++j) {
+                float a = j * (2 * ring_pi / 24);
+                ring_marking(radius, a, a + .125f, dash);
+            }
+            float lane_offset = (2.f*i / visible_lanes - 1) * entry;
+            float outside_ring = (outer + .02f - .99f) / 1.21f;
+            for (unsigned j = 0; j < 4; ++j) {
+                float start = fmaxf(j / 4.f, outside_ring), end = j / 4.f + .13f;
+                if (start < end)
+                    stroke(ring_project((Point){lane_offset * (.7f+.3f*start), -(.99f+1.21f*start)}),
+                           ring_project((Point){lane_offset * (.7f+.3f*end), -(.99f+1.21f*end)}), dash);
+            }
         }
     }
     if (ahead) {
@@ -731,8 +753,10 @@ static void roundabout(const HudData *d, unsigned side_count)
                 4, &white);
     } else {
         ring_route(bearing, sign, 1 + sign*offset*half, offset * entry, exit_length,
-                   fminf(.08f, half * .70f / lanes), fminf(.13f, entry * .66f / lanes));
+                   arrow_only ? .11f : fminf(.08f, half * .70f / lanes),
+                   fminf(.13f, entry * .66f / lanes));
     }
+    if (arrow_only) return;
     /* Затухание на обрезанных краях выездов и у ближнего края подъезда. */
     for (unsigned y = 0; y < ROAD_H; ++y) {
         for (unsigned x = 0; x < 10; ++x) {
@@ -766,12 +790,60 @@ static bool prepare_buffer(void)
     return true;
 }
 
-const lv_img_dsc_t *hud_nav_road(const HudData *d, bool *changed)
+static void uturn_arrow(bool right)
+{
+    Section path[EXIT_POINTS];
+    float sign = right ? 1 : -1;
+    const unsigned arc_steps = 16;
+    for (unsigned i = 0; i < EXIT_POINTS; ++i) {
+        float t = (float)i / (EXIT_POINTS - 1);
+        Point center, normal;
+        if (i < 4) {
+            center = (Point){234 - 70 * sign, 175 - 22.f * i};
+            normal = (Point){1, 0};
+        } else if (i <= arc_steps + 4) {
+            float angle = (i - 4) * ring_pi / arc_steps;
+            center = (Point){234 - 70 * sign * cosf(angle), 87 - 53 * sinf(angle)};
+            normal = (Point){cosf(angle), sign * sinf(angle)};
+        } else {
+            center = (Point){234 + 70 * sign, 87 + 20.f * (i - arc_steps - 4)};
+            normal = (Point){-1, 0};
+        }
+        path[i] = (Section){center, normal, 38 - 14 * t};
+    }
+    arrow(path, EXIT_POINTS, 1.5f, true);
+}
+
+static void arrival_flag(void)
+{
+    lv_color_t white = lv_color_white();
+    polygon((Point[]){{180, 33}, {190, 33}, {190, 154}, {180, 154}}, 4, &white);
+    for (unsigned y = 0; y < 3; ++y) {
+        for (unsigned x = 0; x < 5; ++x) {
+            if ((x + y) & 1u) continue;
+            float left = 190 + 22 * x, top = 33 + 19 * y;
+            polygon((Point[]){{left, top}, {left + 22, top}, {left + 22, top + 19}, {left, top + 19}},
+                    4, &white);
+        }
+    }
+}
+
+const lv_img_dsc_t *hud_nav_road(const HudData *d, lv_area_t *arrow_bounds, bool *changed)
 {
     *changed = false;
-    bool circle = false;
+    bool arrow_only = arrow_bounds != NULL;
+    bool circle = false, uturn = false, arrived = false;
     uint8_t course = hud_nav_course(d->man_dir);
     switch (d->man_main) {
+    case 0: case 1: case 0x09: case 0x0A: return NULL;
+    case 0x03:
+        if (!arrow_only) return NULL;
+        arrived = true;
+        break;
+    case 0x19:
+        if (!arrow_only) return NULL;
+        uturn = true;
+        break;
     case 0x0B: course = 0; break;  /* FollowStreet */
     case 0x0F: course = 4; break;  /* ExitRight */
     case 0x10: course = 1; break;  /* ExitLeft */
@@ -783,24 +855,44 @@ const lv_img_dsc_t *hud_nav_road(const HudData *d, bool *changed)
         course = d->man_dir;
         break;
     case 0x0D: case 0x1C: break;  /* Turn, PrepareTurn */
-    default: return NULL;
+    default:
+        if (!arrow_only) return NULL;
+        break;
     }
-    unsigned count = d->nav_lane_count;
+    if (arrow_only && !circle && course == HUD_NAV_NO_COURSE && d->man_dir != 255)
+        uturn = !arrived;
+    if (uturn) course = d->man_dir > 0x80;
+    if (arrived) course = 0;
+    if (arrow_only && d->man_main == 0x1D) {
+        circle = false;
+        course = 0;
+    }
+    unsigned count = arrow_only ? 0 : d->nav_lane_count;
     if (count > HUD_NAV_MAX_LANES || (!circle && !count && course == HUD_NAV_NO_COURSE)) return NULL;
 
     if (!prepare_buffer()) return NULL;
     size_t bytes = count * sizeof d->nav_lanes[0];
-    unsigned side_count = circle ? d->man_side_n : 0;
+    unsigned side_count = circle && !arrow_only ? d->man_side_n : 0;
     if (side_count > sizeof d->man_side) side_count = sizeof d->man_side;
-    if (!last_icon && last.main == d->man_main && last.course == course && last.count == count &&
+    if (!last_icon && last_arrow_only == arrow_only && last.main == d->man_main && last.course == course && last.count == count &&
         last.side_count == side_count && !memcmp(last.sides, d->man_side, side_count) &&
-        !memcmp(last.lanes, d->nav_lanes, bytes)) return &image;
+        !memcmp(last.lanes, d->nav_lanes, bytes)) {
+        if (arrow_bounds) *arrow_bounds = last_arrow_bounds;
+        return &image;
+    }
 
     memset(buffer, 0, sizeof *buffer);
+    smooth_arrow = arrow_only;
     road_width.scale = 1;
     road_width.offset = 0;
-    if (circle) {
-        roundabout(d, side_count);
+    if (arrived) {
+        arrival_flag();
+    } else if (uturn) {
+        uturn_arrow(course != 0);
+    } else if (circle) {
+        roundabout(d, side_count, arrow_only);
+    } else if (arrow_only) {
+        single_road(course, true);
     } else {
         if (count) {
             fit_lane_network(d, course);
@@ -819,13 +911,34 @@ const lv_img_dsc_t *hud_nav_road(const HudData *d, bool *changed)
         else single_road(course, true);
     }
 
+    smooth_arrow = false;
     /* Приглушаем узкий горизонт, чтобы он не мешал заголовку. */
-    for (unsigned y = 0; y < 14; ++y)
+    for (unsigned y = 0; !arrow_only && y < 14; ++y)
         for (unsigned x = 0; x < ROAD_W; ++x)
             buffer->pixels[y * ROAD_W + x] = lv_color_mix(buffer->pixels[y * ROAD_W + x],
                                                          lv_color_black(), 40 + y * 215 / 14);
 
+    if (arrow_bounds) {
+        lv_area_t bounds = {ROAD_W, ROAD_H, -1, -1};
+        for (int y = 0; y < ROAD_H; ++y) {
+            for (int x = 0; x < ROAD_W; ++x) {
+                unsigned i = y * ROAD_W + x;
+                unsigned opacity = buffer->bed[i];
+                if (circle && y >= ROAD_H - 17) opacity = opacity * (ROAD_H - 1 - y) / 16;
+                if (!opacity) continue;
+                buffer->pixels[i] = lv_color_mix(lv_color_white(), lv_color_black(), (uint8_t)opacity);
+                if (!buffer->pixels[i].full) continue;
+                if (x < bounds.x1) bounds.x1 = x;
+                if (x > bounds.x2) bounds.x2 = x;
+                if (y < bounds.y1) bounds.y1 = y;
+                if (y > bounds.y2) bounds.y2 = y;
+            }
+        }
+        if (bounds.x2 < bounds.x1) { last.main = 0; return NULL; }
+        *arrow_bounds = last_arrow_bounds = bounds;
+    }
     last_icon = NULL;
+    last_arrow_only = arrow_only;
     last.main = d->man_main;
     last.course = course;
     last.count = count;

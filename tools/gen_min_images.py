@@ -7,8 +7,7 @@ gen_min_images.py — картинки минималистичного режи
   m_lead              — машина впереди (та же геометрия x0.652),
   m_arcs              — четыре радарные дуги,
   m_own               — своя машина.
-Остальное: m_swa — красный треугольник Side Assist, m_cam — значок камеры со вспышкой (расстояние до камеры
-рисует прошивка текстом).
+m_swa / c_swa — красный треугольник Side Assist. Префикс c_ используется в режиме крупной скорости.
 Каждая картинка обрезана по рамке; смещение в рамке иконки — в hud_min_images.h.
 
 Выход: HUD_Waveshare_S3_ver2/hud_min_images.c / hud_min_images.h
@@ -107,6 +106,9 @@ def main():
         h.write(f"/* иконка ACC: рамка {WI} x {HI}; X/Y — смещение обрезанной картинки в рамке */\n#define M_ACC_W {WI}\n#define M_ACC_H {HI}\n")
         mset = acc_set("m_")
         total += emit(f, h, "m_", mset + [("m_swa", swa_tri(), False)])
+        set_scale(.107)
+        h.write(f"\n#define C_ACC_W {WI}\n#define C_ACC_H {HI}\n")
+        total += emit(f, h, "c_", acc_set("c_") + [("c_swa", swa_tri(18, 15), False)])
         h.write("\n#endif\n")
     sheet = Image.new("RGB", (177, 140), (0, 0, 0))
     for items, x, size in ((mset, 10, (157, 122)),):

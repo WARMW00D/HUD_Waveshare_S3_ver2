@@ -375,6 +375,7 @@ static void update_brightness(const HudData *d, uint32_t now)
 
 /* Три зоны экрана: навигация, скорость со знаком и ассистенты. */
 LV_FONT_DECLARE(hud_font_mstreet);  /* улица следующего манёвра */
+LV_FONT_DECLARE(hud_font_fullspeed);
 LV_FONT_DECLARE(hud_font_mspeed);   /* скорость: Overpass Medium, цифры около 100 px, сжато по ширине      */
 LV_FONT_DECLARE(hud_font_mdist);    /* расстояние до манёвра, заданная скорость ACC: цифры 34 px    */
 LV_FONT_DECLARE(hud_font_munit22);  /* «км/ч» рядом со скоростью                                    */
@@ -396,6 +397,13 @@ LV_FONT_DECLARE(hud_font_mcdisc3);  /*   3 цифры                           
 #define MN_SIGN_D    56      /* знак / камера                        */
 #define MN_SIGN_Y    (172 - MN_SIGN_D)
 #define MN_ICON_Y    4
+#define FULL_SIDE_W  135
+#define FULL_SPEED_W (640 - 2 * FULL_SIDE_W)
+#define FULL_NAV_CX  (FULL_SIDE_W / 2)
+#define FULL_ACC_CX  (640 - FULL_SIDE_W / 2)
+#define FULL_ICON_Y  20
+
+static bool full_speed;
 
 #define MN_LANE_GREY   0xb0b4be
 #define MN_LANE_DARK   0x46464a
@@ -450,7 +458,7 @@ static lv_obj_t *mn_img(lv_obj_t *parent, const lv_img_dsc_t *src, int x, int y,
 }
 
 /* границы чернил строки (от начала надписи): первая и последняя ненулевые колонки глифов */
-static void mn_ink(const lv_font_t *f, const char *s, int *x0, int *x1)
+static void mn_ink(const lv_font_t *f, const char *s, int space, int *x0, int *x1)
 {
     int adv = 0, a = 0, b = 0;
     bool first = true;
@@ -461,7 +469,7 @@ static void mn_ink(const lv_font_t *f, const char *s, int *x0, int *x1)
             if (first) { a = adv + g.ofs_x; first = false; }
             b = adv + g.ofs_x + g.box_w;
         }
-        adv += g.adv_w;
+        adv += g.adv_w + space;
     }
     *x0 = a; *x1 = b;
 }
@@ -472,7 +480,7 @@ static int mn_digits(lv_obj_t *l, const lv_font_t *f, const char *s, int cx, int
 {
     int a, b;
     set_text(l, s);
-    mn_ink(f, s, &a, &b);
+    mn_ink(f, s, lv_obj_get_style_text_letter_space(l, LV_PART_MAIN), &a, &b);
     int w = b - a;
     int x = cx - w / 2;                       /* левый край чернил */
     lv_obj_set_pos(l, x - a + mn_dx, base - (f->line_height - f->base_line) + mn_dy);
@@ -485,7 +493,7 @@ static int mn_digits(lv_obj_t *l, const lv_font_t *f, const char *s, int cx, int
 static void mn_center_ink(lv_obj_t *l, const lv_font_t *f, const char *s, int cx, int cy)
 {
     int a, b;
-    mn_ink(f, s, &a, &b);
+    mn_ink(f, s, 0, &a, &b);
     lv_font_glyph_dsc_t g;
     int top = 0, h = 0;
     if (lv_font_get_glyph_dsc(f, &g, '0', 0)) { h = g.box_h; top = (f->line_height - f->base_line) - g.ofs_y - g.box_h; }
@@ -632,30 +640,105 @@ static void mn_build(lv_obj_t *scr)
     lv_obj_set_pos(mn_pair, 148, 34);
 }
 
+static void mn_acc_layout(bool compact)
+{
+    static const struct {
+        const lv_img_dsc_t *normal, *small;
+        int x, y, sx, sy;
+    } masks[] = {
+        {&img_m_lane_l, &img_c_lane_l, M_LANE_L_X, M_LANE_L_Y, C_LANE_L_X, C_LANE_L_Y},
+        {&img_m_lane_r, &img_c_lane_r, M_LANE_R_X, M_LANE_R_Y, C_LANE_R_X, C_LANE_R_Y},
+        {&img_m_lead, &img_c_lead, M_LEAD_X, M_LEAD_Y, C_LEAD_X, C_LEAD_Y},
+        {&img_m_arcs, &img_c_arcs, M_ARCS_X, M_ARCS_Y, C_ARCS_X, C_ARCS_Y},
+        {&img_m_own, &img_c_own, M_OWN_X, M_OWN_Y, C_OWN_X, C_OWN_Y},
+    };
+    lv_obj_t *layers[] = {mn_lane_l, mn_lane_r, mn_lead, mn_arcs, mn_own};
+    int cx = compact ? FULL_ACC_CX : MN_RZ_CX;
+    int w = compact ? C_ACC_W : M_ACC_W;
+    lv_obj_set_size(mn_acc_box, w, compact ? C_ACC_H : M_ACC_H);
+    lv_obj_set_pos(mn_acc_box, cx - w / 2, compact ? FULL_ICON_Y : MN_ICON_Y);
+    for (unsigned i = 0; i < sizeof layers / sizeof layers[0]; ++i) {
+        lv_img_set_src(layers[i], compact ? masks[i].small : masks[i].normal);
+        lv_obj_set_pos(layers[i], compact ? masks[i].sx : masks[i].x, compact ? masks[i].sy : masks[i].y);
+    }
+    lv_img_set_src(mn_swa_l, compact ? &img_c_swa : &img_m_swa);
+    lv_img_set_src(mn_swa_r, compact ? &img_c_swa : &img_m_swa);
+    lv_obj_set_pos(mn_swa_l, cx - (compact ? 59 : 95), compact ? 46 : 24);
+    lv_obj_set_pos(mn_swa_r, cx + (compact ? 42 : 69), compact ? 46 : 24);
+    lv_obj_set_x(mn_lim, cx - 15);
+}
+
+static void mn_readout(lv_obj_t *digits, lv_obj_t *unit_label, const char *num, const char *unit, int cx)
+{
+    const lv_font_t *font = &hud_font_mdist;
+    const int gap = 7;
+    int a, b;
+    int unit_w = unit[0] ? mn_text_w(&hud_font_munit20, unit) + gap : 0;
+    mn_ink(font, num, 0, &a, &b);
+    if (full_speed && b - a + unit_w > FULL_SIDE_W - 6) {
+        font = &hud_font_menu;
+        mn_ink(font, num, 0, &a, &b);
+        if (b - a + unit_w > FULL_SIDE_W - 6) {
+            font = LV_FONT_DEFAULT;
+            mn_ink(font, num, 0, &a, &b);
+        }
+    }
+    set_font(digits, font);
+    if (full_speed) cx -= (unit_w + (b - a) % 2) / 2;
+    int left;
+    int w = mn_digits(digits, font, num, cx, MN_DIST_BASE, &left);
+    mn_text_at(unit_label, &hud_font_munit20, unit, left + w + gap, MN_DIST_BASE);
+}
+
 static void mn_update(const HudData *d, uint32_t now, const MinCtx *c)
 {
     char buf[40];
     const HudTxt *tx = txt();
+    static bool compact_layout;
+    bool layout_changed = compact_layout != full_speed;
+    if (layout_changed) {
+        compact_layout = full_speed;
+        mn_acc_layout(full_speed);
+        lv_obj_set_x(car_box, full_speed ? FULL_NAV_CX - 96 : MN_ARROW_X);
+        lv_obj_set_x(ps_box, full_speed ? FULL_NAV_CX - 96 : MN_ARROW_X);
+    }
 
     /* ---- левая зона: стрелка и расстояние ---- */
     {
         bool changed = false;
-        const lv_img_dsc_t *rendered = c->nav ? hud_nav_road(d, &changed) : NULL;
-        if (c->nav && !rendered)
+        lv_area_t arrow_bounds;
+        const lv_img_dsc_t *rendered = c->nav ? hud_nav_road(d, full_speed ? &arrow_bounds : NULL, &changed) : NULL;
+        if (c->nav && !rendered && !full_speed)
             rendered = hud_nav_compact_icon(c->ni, &changed);
-        const lv_img_dsc_t *src = rendered ? rendered : c->ni ? c->ni->img : NULL;
+        const lv_img_dsc_t *src = rendered ? rendered : !full_speed && c->ni ? c->ni->img : NULL;
         bool show = c->nav && src;
-        bool street = show && rendered && d->nav_next_street[0];
+        bool street = !full_speed && show && rendered && d->nav_next_street[0];
         vis(mn_street, street);
         if (street) set_text(mn_street, d->nav_next_street);
 
-        if (show && lv_img_get_src(mn_arrow) != src) {
-            lv_img_set_src(mn_arrow, src);
-            lv_obj_set_pos(mn_arrow, rendered ? MN_ARROW_X : MN_ARROW_X + c->ni->x,
-                                     rendered ? MN_ROAD_Y : MN_ARROW_Y + c->ni->y);
-        } else if (show && changed) {
-            lv_obj_invalidate(mn_arrow);
+        static bool compact_arrow;
+        bool src_changed = show && lv_img_get_src(mn_arrow) != src;
+        if (src_changed) lv_img_set_src(mn_arrow, src);
+        if (show && (src_changed || compact_arrow != full_speed || (full_speed && changed))) {
+            compact_arrow = full_speed;
+            if (full_speed) {
+                int w = lv_area_get_width(&arrow_bounds), h = lv_area_get_height(&arrow_bounds);
+                int zoom_x = (FULL_SIDE_W - 12) * LV_IMG_ZOOM_NONE / w;
+                int zoom_y = 103 * LV_IMG_ZOOM_NONE / h;
+                int zoom = LV_MIN(320, LV_MIN(zoom_x, zoom_y));
+                lv_img_set_pivot(mn_arrow, 0, 0);
+                lv_img_set_antialias(mn_arrow, true);
+                lv_img_set_zoom(mn_arrow, (uint16_t)zoom);
+                int x = FULL_NAV_CX - (arrow_bounds.x1 + w / 2) * zoom / LV_IMG_ZOOM_NONE;
+                int y = 62 - (arrow_bounds.y1 + h / 2) * zoom / LV_IMG_ZOOM_NONE;
+                lv_obj_set_pos(mn_arrow, x, y);
+            } else {
+                lv_img_set_zoom(mn_arrow, LV_IMG_ZOOM_NONE);
+                lv_obj_set_pos(mn_arrow, rendered ? MN_ARROW_X : MN_ARROW_X + c->ni->x,
+                                         rendered ? MN_ROAD_Y : MN_ARROW_Y + c->ni->y);
+            }
         }
+        if (show && changed) lv_obj_invalidate(mn_arrow);
         vis(mn_arrow, show);
         bool dv = show && (d->valid & V_MDIST);
         if (dv) {
@@ -666,14 +749,12 @@ static void mn_update(const HudData *d, uint32_t now, const MinCtx *c)
             char num[16], unit[12];
             snprintf(num, sizeof num, "%.*s", k, s);
             snprintf(unit, sizeof unit, "%s", s + k);
-            int left;
-            int w = mn_digits(mn_dist_num, &hud_font_mdist, num, MN_LZ_CX, MN_DIST_BASE, &left);
-            mn_text_at(mn_dist_unit, &hud_font_munit20, unit, left + w + 7, MN_DIST_BASE);
+            mn_readout(mn_dist_num, mn_dist_unit, num, unit, full_speed ? FULL_NAV_CX : MN_LZ_CX);
         } else {
             vis(mn_dist_num, false);
             vis(mn_dist_unit, false);
         }
-        if (c->nav && c->calc) mn_digits(mn_calc, &hud_font_mdist, "...", MN_LZ_CX, 80, NULL);
+        if (!full_speed && c->nav && c->calc) mn_digits(mn_calc, &hud_font_mdist, "...", MN_LZ_CX, 80, NULL);
         else                   vis(mn_calc, false);
     }
 
@@ -681,30 +762,50 @@ static void mn_update(const HudData *d, uint32_t now, const MinCtx *c)
     {
         if (d->valid & V_SPEED) {
             snprintf(buf, sizeof buf, "%u", spd(d->speed_kmh));
+            const lv_font_t *font = full_speed ? &hud_font_fullspeed : &hud_font_mspeed;
+            int base = full_speed ? 172 - 3 - font->base_line : MN_SPD_BASE;
+            int space = 0;
+            if (full_speed) {
+                int a, b;
+                mn_ink(font, buf, 0, &a, &b);
+                int extra = b - a - (FULL_SPEED_W - 6);
+                int gaps = (int)strlen(buf) - 1;
+                if (extra > 0 && gaps > 0) space = -(extra + gaps - 1) / gaps;
+            }
             int left;
-            int w = mn_digits(mn_spd, &hud_font_mspeed, buf, MN_CZ_CX, MN_SPD_BASE, &left);
+            set_font(mn_spd, font);
+            if (lv_obj_get_style_text_letter_space(mn_spd, LV_PART_MAIN) != space)
+                lv_obj_set_style_text_letter_space(mn_spd, space, 0);
+            int w = mn_digits(mn_spd, font, buf, MN_CZ_CX, base, &left);
             /* превышение — красная обводка вокруг белых цифр */
             static const int8_t off[8][2] = { {-3,0},{3,0},{0,-3},{0,3},{-2,-2},{2,-2},{-2,2},{2,2} };
             for (int i = 0; i < 8; i++) {
                 if (c->ov_opa > 0) {
                     mn_dx = off[i][0]; mn_dy = off[i][1];
-                    mn_digits(mn_spd_ol[i], &hud_font_mspeed, buf, MN_CZ_CX, MN_SPD_BASE, NULL);
+                    set_font(mn_spd_ol[i], font);
+                    if (lv_obj_get_style_text_letter_space(mn_spd_ol[i], LV_PART_MAIN) != space)
+                        lv_obj_set_style_text_letter_space(mn_spd_ol[i], space, 0);
+                    mn_digits(mn_spd_ol[i], font, buf, MN_CZ_CX, base, NULL);
                     mn_dx = mn_dy = 0;
                     if (lv_obj_get_style_text_opa(mn_spd_ol[i], LV_PART_MAIN) != c->ov_opa) lv_obj_set_style_text_opa(mn_spd_ol[i], (lv_opa_t)c->ov_opa, 0);
                 }
                 vis(mn_spd_ol[i], c->ov_opa > 0);
             }
-            const char *unit = g_units == HUD_UNITS_MI ? "mph" : tx->kmh;
-            int top = MN_SPD_BASE - mn_ink_ascent(&hud_font_mspeed, buf);
-            int unit_base = top + mn_ink_ascent(&hud_font_munit22, unit);
-            mn_text_at(mn_spd_unit, &hud_font_munit22, unit, left + w + 10, unit_base);
+            if (full_speed) {
+                vis(mn_spd_unit, false);
+            } else {
+                const char *unit = g_units == HUD_UNITS_MI ? "mph" : tx->kmh;
+                int top = MN_SPD_BASE - mn_ink_ascent(&hud_font_mspeed, buf);
+                int unit_base = top + mn_ink_ascent(&hud_font_munit22, unit);
+                mn_text_at(mn_spd_unit, &hud_font_munit22, unit, left + w + 10, unit_base);
+            }
         } else {
             vis(mn_spd, false);
             for (int i = 0; i < 8; i++) vis(mn_spd_ol[i], false);
             vis(mn_spd_unit, false);
         }
 
-        bool cam = g_cam_hit;
+        bool cam = !full_speed && g_cam_hit;
         vis(mn_cam_sq, cam);
         vis(mn_cam_eye, cam);
         vis(mn_cam_dist, cam);
@@ -727,7 +828,7 @@ static void mn_update(const HudData *d, uint32_t now, const MinCtx *c)
             set_text_color(mn_cam_dist, g_cam_over ? 0xff3030 : MN_YELLOW);
         }
 
-        bool sg = !cam && c->smode != SIGN_HIDE && c->smode != SIGN_RAW;
+        bool sg = !full_speed && !cam && c->smode != SIGN_HIDE && c->smode != SIGN_RAW;
         vis(mn_sign, sg);
         if (sg) {
             bool wr = HUD_SIGN_WARN_FLASH && c->sign_warn && (now % 500) < 250;
@@ -790,11 +891,10 @@ static void mn_update(const HudData *d, uint32_t now, const MinCtx *c)
             unsigned raw = lim_num ? d->limiter_raw : d->acc_set_raw;
             snprintf(buf, sizeof buf, "%u", spd((raw * 32u + 50u) / 100u));
             bool dim = acc_num && d->acc_status == 2;
-            int left;
-            int w = mn_digits(mn_set_num, &hud_font_mdist, buf, MN_RZ_CX, MN_DIST_BASE, &left);
+            mn_readout(mn_set_num, mn_set_unit, buf, g_units == HUD_UNITS_MI ? "mph" : tx->kmh,
+                       full_speed ? FULL_ACC_CX : MN_RZ_CX);
             set_text_color(mn_set_num, dim ? 0x828282 : 0xffffff);
             set_text_color(mn_set_unit, dim ? 0x6e6e6e : MN_UNIT_SMALL);
-            mn_text_at(mn_set_unit, &hud_font_munit20, g_units == HUD_UNITS_MI ? "mph" : tx->kmh, left + w + 7, MN_DIST_BASE);
         } else {
             vis(mn_set_num, false);
             vis(mn_set_unit, false);
@@ -1485,8 +1585,10 @@ static void menu_btn_cb(lv_event_t *e)
 
 static void menu_close(void) { ov_close(); cal_close(); lv_obj_add_flag(menu_box, LV_OBJ_FLAG_HIDDEN); }
 
-/* запрос меню от задачи тача (одиночное / двойное касание, HUD_MENU_DOUBLE_TAP) */
+extern unsigned hud_touch_take_taps(void);
+#ifndef ESP_PLATFORM
 extern bool hud_touch_take_menu_request(void);
+#endif
 
 static void menu_open_cb(lv_event_t *e)
 {
@@ -1503,8 +1605,12 @@ static void menu_open_cb(lv_event_t *e)
 static void menu_timer_cb(lv_timer_t *t)
 {
     (void)t;
-    if (hud_ota_mode()) return;                            /* режим обновления: меню не нужно */
-    bool req = hud_touch_take_menu_request();
+    unsigned taps = hud_touch_take_taps();
+    if (hud_ota_mode()) return;
+    bool req = false;
+#ifndef ESP_PLATFORM
+    req = hud_touch_take_menu_request();                  /* кнопка меню симулятора */
+#endif
     /* безопасность: меню только на стоящей машине (скорость по CAN <= HUD_MENU_MAX_KMH);
        нет скорости вовсе (стенд, нет связи) — тоже можно */
     bool allowed = true;
@@ -1513,6 +1619,30 @@ static void menu_timer_cb(lv_timer_t *t)
     hud_data_snapshot(&d);
     if ((d.valid & V_SPEED) && d.speed_kmh > HUD_MENU_MAX_KMH) allowed = false;
 #endif
+    static bool tap_pending;
+    static uint32_t first_tap;
+    uint32_t tick = lv_tick_get();
+    bool menu_open = !lv_obj_has_flag(menu_box, LV_OBJ_FLAG_HIDDEN);
+    if (!allowed) {
+        if (menu_open) menu_close();
+        if ((taps + tap_pending) & 1u) full_speed = !full_speed;
+        tap_pending = false;
+        return;
+    }
+    if (req) tap_pending = false;
+    if (tap_pending && tick - first_tap > HUD_DOUBLE_TAP_MS) {
+        if (!menu_open) full_speed = !full_speed;
+        tap_pending = false;
+    }
+    if (taps) {
+        if (tap_pending || taps >= 2) {
+            req = true;
+            tap_pending = false;
+        } else {
+            tap_pending = true;
+            first_tap = tick;
+        }
+    }
     if (lv_obj_has_flag(menu_box, LV_OBJ_FLAG_HIDDEN)) {
         if (req && allowed) menu_open_cb(NULL);            /* открыть по касанию */
     } else if (req && lv_obj_has_flag(ov_box, LV_OBJ_FLAG_HIDDEN) && lv_obj_has_flag(cal_box, LV_OBJ_FLAG_HIDDEN)) {

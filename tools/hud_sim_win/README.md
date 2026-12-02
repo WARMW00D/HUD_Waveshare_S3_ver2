@@ -65,6 +65,8 @@ The "Язык / Language" menu switches between Russian and English. Buttons, me
 translated; the choice is stored in `hud_sim.ini` (`[sim] lang=ru|en`). Until you choose, the Windows UI language is used.
 The HUD screen itself does not change with it: that is set by the firmware settings (HUD menu).
 
+One short click on the HUD toggles full-height speed. Double-click or press **M** to open settings.
+
 ## Video recording
 
 Press **V** or choose **File → Record video (AVI)** to start or stop recording. The window title shows `REC` while recording. The file is saved in `videos` beside `hud_sim.exe`, and the log shows its path. The recording contains the 640×172 HUD area as Motion JPEG in AVI at 25 fps, without audio. Closing the simulator finalizes the recording.

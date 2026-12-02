@@ -82,7 +82,8 @@ static void flush_cb(lv_disp_drv_t *drv, const lv_area_t *a, lv_color_t *px)
 static bool     s_tp_down;
 static int      s_tp_x, s_tp_y;
 static bool     s_menu_req;
-static uint32_t s_tp_t_down, s_tp_t_tap;
+static uint32_t s_tp_t_down;
+static unsigned s_taps;
 
 void sim_touch(int x, int y, bool down)
 {
@@ -93,16 +94,11 @@ void sim_touch(int x, int y, bool down)
     uint32_t now = s_lv_tick;
     if (down) { s_tp_x = x; s_tp_y = y; }
     if (down && !s_tp_down) s_tp_t_down = now;
-    if (!down && s_tp_down && now - s_tp_t_down < 400) {          /* как touch_task() в lvgl_port.c */
-#if HUD_MENU_DOUBLE_TAP
-        if (s_tp_t_tap && now - s_tp_t_tap <= HUD_DOUBLE_TAP_MS) { s_menu_req = true; s_tp_t_tap = 0; }
-        else s_tp_t_tap = now ? now : 1;
-#else
-        s_menu_req = true;
-#endif
-    }
+    if (!down && s_tp_down && now - s_tp_t_down < 400) ++s_taps;
     s_tp_down = down;
 }
+
+unsigned hud_touch_take_taps(void) { unsigned n = s_taps; s_taps = 0; return n; }
 
 void sim_request_menu(void) { s_menu_req = true; }
 

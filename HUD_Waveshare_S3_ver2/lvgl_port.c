@@ -130,11 +130,11 @@ static void example_lvgl_flush_cb(lv_disp_drv_t *drv, const lv_area_t *area, lv_
    Причина: пока LVGL перерисовывает крупную скорость (с красной обводкой —
    9 больших надписей), его цикл замедляется, опрос тача из LVGL становится
    редким, и короткие касания теряются — меню не открывалось на высокой
-   скорости. Здесь же распознаётся одиночное / двойное касание для меню.
+   скорости. Короткие касания передаются в задачу LVGL.
    --------------------------------------------------------------------------- */
 static volatile bool     s_tp_pressed;
 static volatile uint16_t s_tp_x, s_tp_y;
-static volatile bool     s_menu_req;
+static unsigned          s_taps;
 
 static bool touch_read_hw(uint16_t *x, uint16_t *y)
 {
@@ -169,7 +169,7 @@ static void touch_task(void *arg)
 {
   (void)arg;
   bool was = false;
-  uint32_t t_down = 0, t_last_tap = 0;
+  uint32_t t_down = 0;
   for (;;) {
     vTaskDelay(pdMS_TO_TICKS(20));
     uint32_t now = (uint32_t)(esp_timer_get_time() / 1000);
@@ -178,24 +178,15 @@ static void touch_task(void *arg)
     if (pr) { s_tp_x = x; s_tp_y = y; }
     s_tp_pressed = pr;
     if (pr && !was) t_down = now;
-    if (!pr && was && now - t_down < 400) {               /* короткое касание отпущено */
-#if HUD_MENU_DOUBLE_TAP
-      if (t_last_tap && now - t_last_tap <= HUD_DOUBLE_TAP_MS) { s_menu_req = true; t_last_tap = 0; }
-      else t_last_tap = now;
-#else
-      s_menu_req = true;
-#endif
-    }
+    if (!pr && was && now - t_down < 400)
+      __atomic_fetch_add(&s_taps, 1, __ATOMIC_RELAXED);
     was = pr;
   }
 }
 
-/* запрос открыть меню (одиночное / двойное касание); сбрасывается при чтении */
-bool hud_touch_take_menu_request(void)
+unsigned hud_touch_take_taps(void)
 {
-  bool r = s_menu_req;
-  s_menu_req = false;
-  return r;
+  return __atomic_exchange_n(&s_taps, 0, __ATOMIC_RELAXED);
 }
 
 static void example_lvgl_touch_cb(lv_indev_drv_t *drv, lv_indev_data_t *data)

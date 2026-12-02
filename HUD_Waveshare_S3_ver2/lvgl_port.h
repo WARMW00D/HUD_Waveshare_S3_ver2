@@ -10,7 +10,7 @@ extern "C" {
 
 
 void lvgl_port_init(void);
-bool hud_touch_take_menu_request(void);   /* HUD: двойное/одиночное касание -> меню */
+unsigned hud_touch_take_taps(void);
 
 
 #ifdef __cplusplus
