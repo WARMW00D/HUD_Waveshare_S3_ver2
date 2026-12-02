@@ -1,6 +1,6 @@
 # HUD_Waveshare_S3_ver2
 
-Firmware **1.1.0** for the Waveshare ESP32-S3-Touch-LCD-3.49 V2. The default platform is the Audi A4 B9 (MLB-Evo, I-CAN). For MQB (Comfort CAN), select `HUD_PLATFORM_MQB` in `hud_config.h`.
+Firmware **1.1.1** for the Waveshare ESP32-S3-Touch-LCD-3.49 V2. The default platform is the Audi A4 B9 (MLB-Evo, I-CAN). For MQB (Comfort CAN), select `HUD_PLATFORM_MQB` in `hud_config.h`.
 
 [Русская версия](README_ru.md)
 
@@ -12,14 +12,14 @@ The HUD receives vehicle data **directly over CAN through its own transceiver** 
 
 - The left area shows a generated view of the upcoming maneuver with lanes, distance and the next street name. The recommended route is white. A black lane arrow marks the primary direction within the route and gray marks an alternate direction. Narrow lanes use thinner arrows.
 - The center shows vehicle speed with the unit aligned to the top of the digits. A red outline indicates excess speed. The speed-limit sign or camera sits at the bottom edge.
-- The right area shows ACC, Lane Assist, the speed limiter and red Side Assist triangles.
+- The right area shows ACC, Lane Assist, the speed limiter and red Side Assist triangles. Lane Assist lines remain visible with the speed limiter active.
 - Turn indicators are green and hazards are red. Pre sense and open doors, hood or tailgate occupy the navigation area. Brightness follows ambient light and the vehicle dimmer.
 
 ![Standard HUD layout at 640×172 with lane guidance and a road sign](preview/hud-1.1.0-normal.png)
 
 ### Full-height speed mode
 
-Tap the display once at any speed to switch modes. Tap again to return to the standard layout. In the Windows simulator, single-click the HUD display.
+Tap the display once at any speed to switch modes. Tap again to return to the standard layout. The selected layout is stored in NVS and restored at startup. In the Windows simulator, single-click the HUD display.
 
 - **Center:** speed digits use the full 172 px height. A red outline indicates excess speed. The speed unit, road sign and camera icon are hidden in this layout.
 - **Left:** remaining distance and a smoothed white maneuver arrow or route through a roundabout. Street names and lane markings are hidden.

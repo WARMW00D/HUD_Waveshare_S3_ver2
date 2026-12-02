@@ -405,6 +405,11 @@ LV_FONT_DECLARE(hud_font_mcdisc3);  /*   3 цифры                           
 
 static bool full_speed;
 
+void hud_set_full_speed(bool enabled)
+{
+    full_speed = enabled;
+}
+
 #define MN_LANE_GREY   0xb0b4be
 #define MN_LANE_DARK   0x46464a
 #define MN_CAR_GREY    0x787878
@@ -852,7 +857,8 @@ static void mn_update(const HudData *d, uint32_t now, const MinCtx *c)
     /* ---- правая зона: иконка ACC, Side Assist, заданная скорость ---- */
     {
         bool swa_any = (c->swa_i | c->swa_w) != 0;
-        bool icon = c->lim_on ? swa_any : (c->acc_on || c->lka_on || c->aca_on || c->obj_warn || swa_any);   /* при лимитере — только серые полосы под Side Assist */
+        bool icon = c->lka_on || c->aca_on || swa_any ||
+                    (!c->lim_on && (c->acc_on || c->obj_warn));
         vis(mn_acc_box, icon);
         if (icon) {
             uint32_t car = c->acc_on ? (c->acc_status == 3 ? MN_GREEN : c->acc_status == 4 ? 0xffffff : MN_CAR_GREY) : MN_CAR_GREY;
@@ -1602,6 +1608,12 @@ static void menu_open_cb(lv_event_t *e)
     lv_obj_move_foreground(menu_box);
 }
 
+static void toggle_display_mode(void)
+{
+    full_speed = !full_speed;
+    hud_settings_save_display_mode(full_speed);
+}
+
 static void menu_timer_cb(lv_timer_t *t)
 {
     (void)t;
@@ -1625,13 +1637,13 @@ static void menu_timer_cb(lv_timer_t *t)
     bool menu_open = !lv_obj_has_flag(menu_box, LV_OBJ_FLAG_HIDDEN);
     if (!allowed) {
         if (menu_open) menu_close();
-        if ((taps + tap_pending) & 1u) full_speed = !full_speed;
+        if ((taps + tap_pending) & 1u) toggle_display_mode();
         tap_pending = false;
         return;
     }
     if (req) tap_pending = false;
     if (tap_pending && tick - first_tap > HUD_DOUBLE_TAP_MS) {
-        if (!menu_open) full_speed = !full_speed;
+        if (!menu_open) toggle_display_mode();
         tap_pending = false;
     }
     if (taps) {

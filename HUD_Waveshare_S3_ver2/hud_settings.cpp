@@ -1,7 +1,7 @@
 /*
   hud_settings.cpp — настройки HUD во флеше (NVS, пространство "hud")
   ------------------------------------------------------------------------------
-  Язык, единицы, источник знаков, камеры, яркость. Значения из hud_config.h —
+  Язык, единицы, источник знаков, камеры, яркость, раскладка экрана. Значения из hud_config.h —
   только для самого первого запуска (пока в NVS ничего нет).
 */
 #include <Arduino.h>
@@ -21,8 +21,10 @@ void hud_settings_load(void)
         hud_set_cams(HUD_CAMS_ON); hud_set_cam_beep(HUD_CAM_BEEP);
         hud_sound_set_volume(HUD_SOUND_VOLUME); hud_set_overspeed_tol(HUD_OVERSPEED_TOL_KMH);
         hud_light_set_enabled(HUD_LDR_ON);
+        hud_set_full_speed(false);
         return;
     }
+    hud_set_full_speed(p.getBool("fullspeed", false));
     hud_set_lang(p.getUChar("lang", HUD_LANG));
     hud_set_units(p.getUChar("units", HUD_UNITS));
     hud_set_psd(p.getBool("psd", HUD_PSD_LIMITS));
@@ -55,5 +57,13 @@ void hud_settings_save(void)
     p.putUChar("tol", hud_get_overspeed_tol());
     { int d, b; hud_light_get_cal(&d, &b);
       p.putBool("ldr", hud_light_enabled()); p.putUShort("ldk", (uint16_t)d); p.putUShort("ldb", (uint16_t)b); }
+    p.end();
+}
+
+void hud_settings_save_display_mode(bool full_speed)
+{
+    Preferences p;
+    if (!p.begin("hud", false)) return;
+    p.putBool("fullspeed", full_speed);
     p.end();
 }

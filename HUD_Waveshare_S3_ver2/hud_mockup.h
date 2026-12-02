@@ -30,8 +30,10 @@ void    hud_set_overspeed_tol(uint8_t kmh);   /* допуск превышени
 uint8_t hud_get_overspeed_tol(void);
 
 /* hud_settings.cpp: загрузка/сохранение настроек во флеше (NVS) */
+void hud_set_full_speed(bool enabled);
 void hud_settings_load(void);
 void hud_settings_save(void);
+void hud_settings_save_display_mode(bool full_speed);
 
 #ifdef __cplusplus
 }

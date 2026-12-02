@@ -193,8 +193,14 @@ bool sim_set_cams(const void *buf, size_t len)
 
 
 /* настройки: те же ключи, что в NVS прошивки (hud_settings.cpp) */
+void hud_settings_save_display_mode(bool full_speed)
+{
+    sim_plat_cfg_set("fullspeed", full_speed);
+}
+
 void hud_settings_load(void)
 {
+    hud_set_full_speed(sim_plat_cfg_get("fullspeed", 0) != 0);
     hud_set_lang((uint8_t)sim_plat_cfg_get("lang", HUD_LANG));
     hud_set_units((uint8_t)sim_plat_cfg_get("units", HUD_UNITS));
     hud_set_psd(sim_plat_cfg_get("psd", HUD_PSD_LIMITS) != 0);
