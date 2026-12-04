@@ -1,123 +1,167 @@
 #!/usr/bin/env python3
-"""
-gen_min_images.py — картинки минималистичного режима HUD (LV_IMG_CF_ALPHA_4BIT, цвет задаётся в прошивке через img_recolor)
-------------------------------------------------------------------------------
-Иконка ACC (по присланному рисунку; координаты рисунка 1254 px, масштаб 0.135 -> 157x122 px):
-  m_lane_l / m_lane_r — боковые полосы (цвет каждой свой: серый / жёлтый / зелёный),
-  m_lead              — машина впереди (та же геометрия x0.652),
-  m_arcs              — четыре радарные дуги,
-  m_own               — своя машина.
-m_swa / c_swa — красный треугольник Side Assist. Префикс c_ используется в режиме крупной скорости.
-Каждая картинка обрезана по рамке; смещение в рамке иконки — в hud_min_images.h.
+"""Generate HUD assistant assets. Run with Python 3 and Pillow."""
 
-Выход: HUD_Waveshare_S3_ver2/hud_min_images.c / hud_min_images.h
-Запуск из корня репозитория: python3 tools/gen_min_images.py   (нужен Pillow)
-"""
-import os
-from PIL import Image, ImageDraw
+from pathlib import Path
+from struct import iter_unpack
 
-TOOLS = os.path.dirname(os.path.abspath(__file__))
-OUT = os.path.join(TOOLS, "..", "HUD_Waveshare_S3_ver2")
+from PIL import Image, ImageChops, ImageDraw, ImageFilter
 
-S4 = 4                         # сглаживание
-OX, OY = 44, 154               # начало иконки в координатах рисунка
-SC = WI = HI = K = 0           # масштаб рисунка и рамка иконки — задаются set_scale(): 0.135 (157x122, минимальный режим), 0.055 (64x50, полный)
-def set_scale(sc):
-    global SC, WI, HI, K
-    SC = sc; WI, HI = round(1166 * sc), round(902 * sc); K = sc * S4
-CX0 = 626                       # ось машины в координатах рисунка
+TOOLS = Path(__file__).resolve().parent
+OUT = TOOLS.parent / "HUD_Waveshare_S3_ver2"
+SUPERSAMPLE = 4
+SWA_PAD = 3
 
-def T(x, y): return ((x - OX) * K, (y - OY) * K)
 
-def own_car(d, cx, top, s):
-    """машина как на присланной картинке; s — масштаб относительно «своей» машины"""
-    X = lambda x: T(cx + (x - CX0) * s, 0)[0]
-    Y = lambda y: T(0, top + (y - 651) * s)[1]
-    w = lambda v: max(1, int(round(v * s * K)))
-    col = 255
-    pts = [(X(CX0 - 250), Y(786)), (X(CX0 - 172), Y(666)), (X(CX0 + 172), Y(666)), (X(CX0 + 250), Y(786))]
-    d.line(pts, fill=col, width=w(32), joint="curve")                       # кабина
-    for (px, py) in pts:
-        r = w(32) / 2; d.ellipse([px - r, py - r, px + r, py + r], fill=col)
-    d.rounded_rectangle([X(289), Y(775), X(962), Y(807)], radius=w(16), fill=col)                 # пояс с зеркалами
-    d.rounded_rectangle([X(314), Y(790), X(936), Y(978)], radius=w(55), outline=col, width=w(35)) # кузов
-    d.rounded_rectangle([X(314), Y(864), X(471), Y(896)], radius=w(16), fill=col)                 # фары-«чёрточки»
-    d.rounded_rectangle([X(780), Y(864), X(936), Y(896)], radius=w(16), fill=col)
-    d.rounded_rectangle([X(314), Y(950), X(394), Y(1050)], radius=w(20), fill=col)                # колёса-«ножки»
-    d.rounded_rectangle([X(856), Y(950), X(936), Y(1050)], radius=w(20), fill=col)
+def mask(size, shapes):
+    high = Image.new("L", tuple(n * SUPERSAMPLE for n in size))
+    pen = ImageDraw.Draw(high)
+    for points, width in shapes:
+        points = [(x * SUPERSAMPLE, y * SUPERSAMPLE) for x, y in points]
+        if width:
+            pen.line(points, fill=255, width=round(width * SUPERSAMPLE), joint="curve")
+        else:
+            pen.polygon(points, fill=255)
+    return high.resize(size, Image.Resampling.LANCZOS)
 
-def layer(fn):
-    im = Image.new("L", (WI * S4, HI * S4), 0)
-    fn(ImageDraw.Draw(im))
-    return im.resize((WI, HI), Image.LANCZOS)
 
-P = lambda pts: [T(x, y) for x, y in pts]
-def lane_l(d): d.polygon(P([(352, 313), (394, 313), (152, 1050), (50, 1050)]), fill=255)
-def lane_r(d): d.polygon(P([(902, 313), (860, 313), (1102, 1050), (1204, 1050)]), fill=255)
-def lead(d): own_car(d, 626, 160, 0.652)
-def own(d): own_car(d, 626, 651, 1.0)
-def arcs(d):
-    for apex, half, drop, th in ((445, 209, 40, 15), (498, 182, 32, 15), (550, 155, 26, 14), (598, 118, 20, 12)):
-        line = [T(626 + half * u, apex + drop * u * u) for u in [i / 24 * 2 - 1 for i in range(25)]]
-        d.line(line, fill=255, width=max(1, int(th * K)), joint="curve")
+def neon(core, hollow=False):
+    def blur(radius, gain):
+        return core.filter(ImageFilter.GaussianBlur(radius)).point(
+            lambda value: min(255, round(value * gain))
+        )
 
-def swa_tri(w=26, h=22):
-    im = Image.new("L", (w * 4, h * 4), 0); d = ImageDraw.Draw(im)
-    d.polygon([(w * 2, 0), (0, h * 4 - 1), (w * 4 - 1, h * 4 - 1)], fill=255)
-    return im.resize((w, h), Image.LANCZOS)
+    halo = ImageChops.add(blur(1.15, .66), blur(2.05, .72))
+    if hollow:
+        interior = core.filter(ImageFilter.MinFilter(3)).point(lambda value: value // 2)
+        return ImageChops.subtract(ImageChops.add(core, halo), interior)
+    return ImageChops.add(core, halo)
 
-def pack4(im):
-    w, h = im.size
-    px = im.tobytes()
-    out = bytearray()
-    for y in range(h):
-        row = px[y * w:(y + 1) * w]
-        for x in range(0, w, 2):
-            a = (row[x] + 8) // 17
-            b = (row[x + 1] + 8) // 17 if x + 1 < w else 0
-            out.append((min(a, 15) << 4) | min(b, 15))
-    return bytes(out)
 
-def emit(f, h, pre, items):
-    total = 0
-    for n, im, in_box in items:
-        bb = im.getbbox() or (0, 0, 1, 1)
-        c = im.crop(bb)
-        data = pack4(c); total += len(data)
-        rows = [", ".join(f"0x{b:02x}" for b in data[i:i + 24]) for i in range(0, len(data), 24)]
-        f.write(f"static const uint8_t {n}_map[] = {{\n    " + ",\n    ".join(rows) + "\n};\n")
-        f.write(f"const lv_img_dsc_t img_{n} = {{\n    .header.cf = LV_IMG_CF_ALPHA_4BIT, .header.always_zero = 0, .header.reserved = 0,\n"
-                f"    .header.w = {c.width}, .header.h = {c.height}, .data_size = {len(data)}, .data = {n}_map,\n}};\n\n")
-        h.write(f"extern const lv_img_dsc_t img_{n};\n")
-        if in_box: h.write(f"#define {n.upper()}_X {bb[0]}\n#define {n.upper()}_Y {bb[1]}\n")
-    return total
+def emit(f, h, name, im, color_format, data, position=None):
+    rows = (", ".join(f"0x{v:02x}" for v in data[i:i + 24]) for i in range(0, len(data), 24))
+    f.write(f"static const uint8_t {name}_map[] = {{\n    " + ",\n    ".join(rows) + "\n};\n")
+    f.write(
+        f"const lv_img_dsc_t img_{name} = {{\n"
+        f"    .header.cf = {color_format},\n"
+        f"    .header.w = {im.width}, .header.h = {im.height},\n"
+        f"    .data_size = sizeof {name}_map, .data = {name}_map,\n}};\n\n"
+    )
+    h.write(f"extern const lv_img_dsc_t img_{name};\n")
+    if position is not None:
+        h.write(f"#define {name.upper()}_X {position[0]}\n#define {name.upper()}_Y {position[1]}\n")
 
-def acc_set(pre):
-    return [(pre + "lane_l", layer(lane_l), True), (pre + "lane_r", layer(lane_r), True), (pre + "lead", layer(lead), True),
-            (pre + "arcs", layer(arcs), True), (pre + "own", layer(own), True)]
+
+def emit_neon(f, h, name, core, in_box=True, hollow=False):
+    im = neon(core, hollow).point(lambda value: value if value >= 3 else 0)
+    bounds = im.getbbox() if in_box else None
+    if bounds:
+        im = im.crop(bounds)
+    emit(f, h, name, im, "LV_IMG_CF_ALPHA_8BIT", im.tobytes(), bounds)
+
+
+def emit_car(f, h, name, im, position=None):
+    # LVGL indexed images put 256 BGRA palette entries before the pixel indices.
+    indexed = im.quantize(colors=128, method=Image.Quantize.FASTOCTREE)
+    palette = bytearray(256 * 4)
+    for index, (r, g, b, a) in zip(indexed.tobytes(), iter_unpack("4B", indexed.convert("RGBA").tobytes())):
+        palette[4 * index:4 * index + 4] = bytes((b, g, r, a))
+    emit(f, h, name, im, "LV_IMG_CF_INDEXED_8BIT", palette + indexed.tobytes(), position)
+
+
+def tint(im, gains):
+    channels = [ch.point(lambda value: min(255, round(value * gain)))
+                for ch, gain in zip(im.split()[:3], gains)]
+    return Image.merge("RGBA", (*channels, im.getchannel("A")))
+
+
+def car_variants():
+    own = Image.open(TOOLS / "assist_car.png").convert("RGBA")
+    lit = own.copy()
+    pen = ImageDraw.Draw(lit)
+    pen.line([(4, 40), (9, 42), (17, 43)], fill=(218, 42, 52, 255), width=1)
+    pen.line([(40, 43), (48, 42), (54, 40)], fill=(218, 42, 52, 255), width=1)
+    grey = tint(own, (.61, .61, .61))
+    lead = own.resize((33, 30), Image.Resampling.LANCZOS)
+    red = tint(lead, (1.15, .13, .15))
+    return lit, grey, lead, red
+
+
+def layout(f, h, prefix, size, triangle, cars):
+    w, height = size
+    sx, sy = w / 157, height / 122
+    h.write(f"\n#define {prefix.upper()}_ACC_W {w}\n#define {prefix.upper()}_ACC_H {height}\n")
+
+    lane = [(2, 120), (13, 95), (24, 70), (34, 45), (44, 22)]
+    for name, points in (
+        ("lane_l", lane),
+        ("lane_r", [(156 - x, y) for x, y in lane]),
+    ):
+        shapes = [([(x * sx, y * sy) for x, y in points], 2.45 * sx)]
+        emit_neon(f, h, f"{prefix}_{name}", mask(size, shapes))
+
+    arcs = []
+    for half, top, drop in ((17, 39, 6), (11, 47, 4)):
+        points = [((78 + half * t) * sx, (top + drop * t * t) * sy)
+                  for t in (i / 10 - 1 for i in range(21))]
+        arcs.append((points, 1.5 * sx))
+    emit_neon(f, h, f"{prefix}_arcs", mask(size, arcs))
+
+    tw, th = triangle
+    if prefix == "m":
+        h.write(f"#define M_SWA_W {tw}\n")
+    p = SWA_PAD
+    points = [(p + (tw - 1) / 2, p), (p, p + th - 1), (p + tw - 1, p + th - 1)]
+    emit_neon(f, h, f"{prefix}_swa", mask((tw + p * 2, th + p * 2), [(points, 0)]),
+              in_box=False, hollow=True)
+
+    lit, grey, lead, red = cars
+    for name, im, top, position in (
+        ("own", lit, 59, True), ("own_grey", grey, 59, False),
+        ("lead", lead, 0, True), ("lead_red", red, 0, False),
+    ):
+        dims = round(im.width * sx), round(im.height * sy)
+        sprite = im.resize(dims, Image.Resampling.LANCZOS)
+        origin = ((w - dims[0]) // 2, round(top * sy)) if position else None
+        emit_car(f, h, f"{prefix}_{name}", sprite, origin)
+
+
+def door_assets(f, h):
+    closed = Image.open(TOOLS / "door_car_closed.png").convert("RGBA")
+    opened = Image.open(TOOLS / "door_car_open.png").convert("RGBA")
+    emit_car(f, h, "doors_body", closed, (0, 0))
+
+    # Polygons cover the old panel as well as the new opening. Adjacent
+    # panels share boundaries so the six states can be composited independently.
+    front = [(0, 34), (26, 34), (27, 40), (31, 45), (37, 46), (39, 73), (0, 73)]
+    rear = [(0, 73), (39, 73), (39, 101), (33, 108), (0, 108)]
+    parts = {
+        "fl": front,
+        "fr": [(closed.width - x, y) for x, y in front],
+        "rl": rear,
+        "rr": [(closed.width - x, y) for x, y in rear],
+        "hood": [(22, 0), (86, 0), (86, 34), (81, 41), (79, 45), (29, 45), (27, 41), (22, 34)],
+        "trunk": [(39, 103), (69, 103), (89, 113), (89, 140), (19, 140), (19, 113)],
+    }
+    for name, points in parts.items():
+        coverage = mask(closed.size, [(points, 0)])
+        bounds = coverage.getbbox()
+        patch = opened.copy()
+        patch.putalpha(coverage)
+        emit_car(f, h, "doors_" + name, patch.crop(bounds), bounds)
+
 
 def main():
-    total = 0
-    with open(os.path.join(OUT, "hud_min_images.c"), "w") as f, open(os.path.join(OUT, "hud_min_images.h"), "w") as h:
-        f.write("/* Сгенерировано tools/gen_min_images.py — не править вручную */\n")
-        f.write('#define LV_LVGL_H_INCLUDE_SIMPLE\n#include "lvgl.h"\n#include "hud_min_images.h"\n\n')
-        h.write("/* Сгенерировано tools/gen_min_images.py — не править вручную */\n#ifndef HUD_MIN_IMAGES_H\n#define HUD_MIN_IMAGES_H\n#include \"lvgl.h\"\n\n")
-        set_scale(0.135)
-        h.write(f"/* иконка ACC: рамка {WI} x {HI}; X/Y — смещение обрезанной картинки в рамке */\n#define M_ACC_W {WI}\n#define M_ACC_H {HI}\n")
-        mset = acc_set("m_")
-        total += emit(f, h, "m_", mset + [("m_swa", swa_tri(), False)])
-        set_scale(.107)
-        h.write(f"\n#define C_ACC_W {WI}\n#define C_ACC_H {HI}\n")
-        total += emit(f, h, "c_", acc_set("c_") + [("c_swa", swa_tri(18, 15), False)])
+    warning = "/* Generated by tools/gen_min_images.py. */\n"
+    with (OUT / "hud_min_images.c").open("w") as f, (OUT / "hud_min_images.h").open("w") as h:
+        f.write(warning + '#include "hud_min_images.h"\n\n')
+        h.write(warning + '#ifndef HUD_MIN_IMAGES_H\n#define HUD_MIN_IMAGES_H\n#include "lvgl.h"\n')
+        h.write(f"\n#define HUD_SWA_HALO_PAD {SWA_PAD}\n")
+        cars = car_variants()
+        layout(f, h, "m", (157, 122), (26, 22), cars)
+        layout(f, h, "c", (125, 97), (18, 15), cars)
+        door_assets(f, h)
         h.write("\n#endif\n")
-    sheet = Image.new("RGB", (177, 140), (0, 0, 0))
-    for items, x, size in ((mset, 10, (157, 122)),):
-        base = Image.new("RGB", size, (0, 0, 0))
-        for (n, im, ib), col in zip(items, [(176, 180, 190), (176, 180, 190), (46, 230, 74), (46, 230, 74), (46, 230, 74)]):
-            base.paste(Image.new("RGB", im.size, col), (0, 0), im)
-        sheet.paste(base, (x, 10))
-    sheet.save(os.path.join(TOOLS, "preview_min.png"))
-    print(f"данных {total} байт")
+
 
 if __name__ == "__main__":
     main()

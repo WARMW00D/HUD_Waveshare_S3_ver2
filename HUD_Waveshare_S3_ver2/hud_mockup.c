@@ -57,12 +57,8 @@ extern "C" {
 #define C_BLINK_RED  0xe00000
 #define C_GRAY       0x888888
 #define C_LABEL_GRAY 0x8c8c8c
-#define C_CAR_BODY   0xe6e6e6
-#define C_CAR_OPEN   0xeb1c1c
-#define C_CAR_LIGHTS 0xc81414
 #define C_ORANGE     0xffa500
 #define C_YELLOW     0xffcc00
-#define C_OBJ_WARN   0xe01414   /* машина впереди при опасной дистанции */
 #define C_NAV_ARROW  0x30b0f0
 #define C_OVERSPEED  0xff1a1a   /* обводка скорости при превышении */
 #define C_SWA        0xff2020   /* Side Assist                     */
@@ -72,7 +68,7 @@ static lv_obj_t *ps_box, *ps_tri;           /* предупреждение pre 
 
 static lv_obj_t *turn_left_container, *turn_right_container;
 static lv_obj_t *turn_left_sym, *turn_right_sym;
-static lv_obj_t *car_box, *car_part[6], *car_under[6];   /* FL FR RL RR HOOD TRUNK — как биты DOOR_* */
+static lv_obj_t *car_box, *car_part[6];   /* FL FR RL RR HOOD TRUNK — как биты DOOR_* */
 
 /* ---------- мелкие помощники ---------- */
 static void vis(lv_obj_t *o, bool v)
@@ -125,6 +121,11 @@ static void set_img_color(lv_obj_t *o, uint32_t hex)
         lv_obj_set_style_img_recolor(o, c, 0);
 }
 
+static void set_img_source(lv_obj_t *o, const lv_img_dsc_t *src)
+{
+    if (lv_img_get_src(o) != src) lv_img_set_src(o, src);
+}
+
 enum { SIGN_HIDE, SIGN_LIMIT, SIGN_END, SIGN_RAW, SIGN_NOOVT };
 
 typedef struct { uint8_t mode; uint16_t val; } SignItem;
@@ -156,6 +157,7 @@ static char    g_cam_txt[16];
 static volatile uint8_t g_units, g_tol;   /* определены ниже (tentative definition) */
 static volatile bool g_cams_on, g_cam_beep;
 static lv_obj_t *car_img(lv_obj_t *parent, const lv_img_dsc_t *src, int x, int y, uint32_t col);
+static lv_obj_t *sprite_img(lv_obj_t *parent, const lv_img_dsc_t *src, int x, int y);
 #if HUD_CAMS
 static volatile uint8_t g_lang;
 static void cams_update(uint32_t now, const HudData *d, uint16_t *lim_for_speed)
@@ -287,6 +289,7 @@ static const NavImg *nav_pick(const NavSet *set, uint8_t main, uint8_t dir)
     switch (main) {
     case 0x00: case 0x01: return NULL;                  /* нет символа / нет данных — ничего не рисуем */
     case 0x03: return &set->arrived[0];                 /* Arrived               */
+    case HUD_NAV_OFFROAD: return NULL;                  /* грунтовая дорога рисуется отдельно */
     case 0x09: case 0x0A: return NULL;                  /* расчёт маршрута ("...") */
     case 0x0B: return &set->turn[0];                     /* FollowStreet          */
     case 0x0F: return &set->exit[1];                     /* ExitRight             */
@@ -376,7 +379,7 @@ static void update_brightness(const HudData *d, uint32_t now)
 /* Три зоны экрана: навигация, скорость со знаком и ассистенты. */
 LV_FONT_DECLARE(hud_font_mstreet);  /* улица следующего манёвра */
 LV_FONT_DECLARE(hud_font_fullspeed);
-LV_FONT_DECLARE(hud_font_mspeed);   /* скорость: Overpass Medium, цифры около 100 px, сжато по ширине      */
+LV_FONT_DECLARE(hud_font_mspeed);   /* скорость: Overpass Medium, цифры около 100 px */
 LV_FONT_DECLARE(hud_font_mdist);    /* расстояние до манёвра, заданная скорость ACC: цифры 34 px    */
 LV_FONT_DECLARE(hud_font_munit22);  /* «км/ч» рядом со скоростью                                    */
 LV_FONT_DECLARE(hud_font_munit20);  /* единицы у расстояния и заданной скорости                     */
@@ -387,16 +390,19 @@ LV_FONT_DECLARE(hud_font_mcdisc2);  /* цифры круга камеры: 2 ц�
 LV_FONT_DECLARE(hud_font_mcdisc3);  /*   3 цифры                                                    */
 
 #define MN_LZ_CX    102      /* ось левой зоны 0..205                */
-#define MN_CZ_CX    320      /* ось центральной зоны 205..435        */
-#define MN_RZ_CX    540      /* ось правой зоны 440..640             */
+#define MN_CZ_CX    320      /* ось знака и крупной скорости */
+#define MN_SPD_CX   332      /* ось скорости в обычной раскладке */
+#define MN_ACC_RIGHT_MARGIN 2
+#define MN_RZ_CX    (640 - MN_ACC_RIGHT_MARGIN - M_ACC_W + M_ACC_W / 2)
 #define MN_ARROW_X  6        /* кадр стрелки 192x130: по центру левой зоны */
 #define MN_ARROW_Y  2
-#define MN_ROAD_Y   22
+#define MN_ROAD_Y   29       /* под строкой улицы высотой 29 px */
 #define MN_DIST_BASE 168     /* базовая линия расстояния и заданной скорости ACC */
 #define MN_SPD_BASE  106      /* базовая линия скорости               */
 #define MN_SIGN_D    56      /* знак / камера                        */
 #define MN_SIGN_Y    (172 - MN_SIGN_D)
 #define MN_ICON_Y    4
+#define MN_SWA_Y     29
 #define FULL_SIDE_W  135
 #define FULL_SPEED_W (640 - 2 * FULL_SIDE_W)
 #define FULL_NAV_CX  (FULL_SIDE_W / 2)
@@ -410,12 +416,12 @@ void hud_set_full_speed(bool enabled)
     full_speed = enabled;
 }
 
-#define MN_LANE_GREY   0xb0b4be
+#define MN_LANE_GREY   0x777777
 #define MN_LANE_DARK   0x46464a
-#define MN_CAR_GREY    0x787878
-#define MN_GREEN       0x2ee64a
+#define MN_GREEN       0x51ff73
+#define MN_LANE_YELLOW 0xffd23c
 #define MN_YELLOW      0xffc400
-#define MN_SWA         0xe22020
+#define MN_SWA         0xff4040
 #define MN_UNIT_SPEED  0x969696
 #define MN_UNIT_SMALL  0xc8c8c8
 
@@ -569,7 +575,7 @@ static void mn_build(lv_obj_t *scr)
     lv_label_set_long_mode(mn_street, LV_LABEL_LONG_SCROLL_CIRCULAR);
     lv_obj_set_style_text_align(mn_street, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_set_width(mn_street, NAV_AREA_W);
-    lv_obj_set_pos(mn_street, MN_ARROW_X, 1);
+    lv_obj_set_pos(mn_street, MN_ARROW_X, 0);
     mn_dist_num  = mn_label(mn_box, &hud_font_mdist, 0xffffff);
     mn_dist_unit = mn_label(mn_box, &hud_font_munit20, MN_UNIT_SMALL);
     mn_calc      = mn_label(mn_box, &hud_font_mdist, C_GRAY);
@@ -619,7 +625,7 @@ static void mn_build(lv_obj_t *scr)
     mn_cam_eye  = mn_img(mn_box, &img_cam_icon, 0, 0, MN_YELLOW);   /* значок камеры 38×29 */
     mn_cam_dist = mn_label(mn_box, &hud_font_mcam, MN_YELLOW);
 
-    /* справа: иконка ACC (слои-маски), значки Side Assist, заданная скорость */
+    /* справа: маски полос и дуг, спрайты машин, Side Assist и заданная скорость */
     mn_acc_box = lv_obj_create(mn_box);
     lv_obj_remove_style_all(mn_acc_box);
     lv_obj_set_size(mn_acc_box, M_ACC_W, M_ACC_H);
@@ -627,12 +633,14 @@ static void mn_build(lv_obj_t *scr)
     lv_obj_clear_flag(mn_acc_box, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
     mn_lane_l = car_img(mn_acc_box, &img_m_lane_l, M_LANE_L_X, M_LANE_L_Y, MN_LANE_GREY);
     mn_lane_r = car_img(mn_acc_box, &img_m_lane_r, M_LANE_R_X, M_LANE_R_Y, MN_LANE_GREY);
-    mn_lead   = car_img(mn_acc_box, &img_m_lead,   M_LEAD_X,   M_LEAD_Y,   MN_GREEN);
+    mn_lead   = sprite_img(mn_acc_box, &img_m_lead, M_LEAD_X, M_LEAD_Y);
     mn_arcs   = car_img(mn_acc_box, &img_m_arcs,   M_ARCS_X,   M_ARCS_Y,   MN_GREEN);
-    mn_own    = car_img(mn_acc_box, &img_m_own,    M_OWN_X,    M_OWN_Y,    MN_GREEN);
+    mn_own    = sprite_img(mn_acc_box, &img_m_own_grey, M_OWN_X, M_OWN_Y);
     lv_obj_add_flag(mn_acc_box, LV_OBJ_FLAG_HIDDEN);
-    mn_swa_l = mn_img(mn_box, &img_m_swa, MN_RZ_CX - 82 - 13, 24, MN_SWA);
-    mn_swa_r = mn_img(mn_box, &img_m_swa, MN_RZ_CX + 82 - 13, 24, MN_SWA);
+    int swa_left = MN_RZ_CX - M_ACC_W / 2 - HUD_SWA_HALO_PAD;
+    mn_swa_l = mn_img(mn_box, &img_m_swa, swa_left, MN_SWA_Y - HUD_SWA_HALO_PAD, MN_SWA);
+    mn_swa_r = mn_img(mn_box, &img_m_swa, swa_left + M_ACC_W - M_SWA_W,
+                      MN_SWA_Y - HUD_SWA_HALO_PAD, MN_SWA);
     mn_set_num  = mn_label(mn_box, &hud_font_mdist, 0xffffff);
     mn_set_unit = mn_label(mn_box, &hud_font_munit20, MN_UNIT_SMALL);
     mn_lim = mn_img(mn_box, &img_limiter, MN_RZ_CX - 15, 60, 0xffffff);
@@ -650,12 +658,12 @@ static void mn_acc_layout(bool compact)
     static const struct {
         const lv_img_dsc_t *normal, *small;
         int x, y, sx, sy;
-    } masks[] = {
+    } assets[] = {
         {&img_m_lane_l, &img_c_lane_l, M_LANE_L_X, M_LANE_L_Y, C_LANE_L_X, C_LANE_L_Y},
         {&img_m_lane_r, &img_c_lane_r, M_LANE_R_X, M_LANE_R_Y, C_LANE_R_X, C_LANE_R_Y},
         {&img_m_lead, &img_c_lead, M_LEAD_X, M_LEAD_Y, C_LEAD_X, C_LEAD_Y},
         {&img_m_arcs, &img_c_arcs, M_ARCS_X, M_ARCS_Y, C_ARCS_X, C_ARCS_Y},
-        {&img_m_own, &img_c_own, M_OWN_X, M_OWN_Y, C_OWN_X, C_OWN_Y},
+        {&img_m_own_grey, &img_c_own_grey, M_OWN_X, M_OWN_Y, C_OWN_X, C_OWN_Y},
     };
     lv_obj_t *layers[] = {mn_lane_l, mn_lane_r, mn_lead, mn_arcs, mn_own};
     int cx = compact ? FULL_ACC_CX : MN_RZ_CX;
@@ -663,17 +671,18 @@ static void mn_acc_layout(bool compact)
     lv_obj_set_size(mn_acc_box, w, compact ? C_ACC_H : M_ACC_H);
     lv_obj_set_pos(mn_acc_box, cx - w / 2, compact ? FULL_ICON_Y : MN_ICON_Y);
     for (unsigned i = 0; i < sizeof layers / sizeof layers[0]; ++i) {
-        lv_img_set_src(layers[i], compact ? masks[i].small : masks[i].normal);
-        lv_obj_set_pos(layers[i], compact ? masks[i].sx : masks[i].x, compact ? masks[i].sy : masks[i].y);
+        lv_img_set_src(layers[i], compact ? assets[i].small : assets[i].normal);
+        lv_obj_set_pos(layers[i], compact ? assets[i].sx : assets[i].x, compact ? assets[i].sy : assets[i].y);
     }
     lv_img_set_src(mn_swa_l, compact ? &img_c_swa : &img_m_swa);
     lv_img_set_src(mn_swa_r, compact ? &img_c_swa : &img_m_swa);
-    lv_obj_set_pos(mn_swa_l, cx - (compact ? 59 : 95), compact ? 46 : 24);
-    lv_obj_set_pos(mn_swa_r, cx + (compact ? 42 : 69), compact ? 46 : 24);
+    int left = cx - w / 2, y = (compact ? 46 : MN_SWA_Y) - HUD_SWA_HALO_PAD;
+    lv_obj_set_pos(mn_swa_l, (compact ? cx - 59 : left) - HUD_SWA_HALO_PAD, y);
+    lv_obj_set_pos(mn_swa_r, (compact ? cx + 42 : left + w - M_SWA_W) - HUD_SWA_HALO_PAD, y);
     lv_obj_set_x(mn_lim, cx - 15);
 }
 
-static void mn_readout(lv_obj_t *digits, lv_obj_t *unit_label, const char *num, const char *unit, int cx)
+static void mn_readout(lv_obj_t *digits, lv_obj_t *unit_label, const char *num, const char *unit, int cx, int right)
 {
     const lv_font_t *font = &hud_font_mdist;
     const int gap = 7;
@@ -690,6 +699,7 @@ static void mn_readout(lv_obj_t *digits, lv_obj_t *unit_label, const char *num, 
     }
     set_font(digits, font);
     if (full_speed) cx -= (unit_w + (b - a) % 2) / 2;
+    cx = LV_MIN(cx, right - unit_w - (b - a + 1) / 2);
     int left;
     int w = mn_digits(digits, font, num, cx, MN_DIST_BASE, &left);
     mn_text_at(unit_label, &hud_font_munit20, unit, left + w + gap, MN_DIST_BASE);
@@ -717,7 +727,7 @@ static void mn_update(const HudData *d, uint32_t now, const MinCtx *c)
             rendered = hud_nav_compact_icon(c->ni, &changed);
         const lv_img_dsc_t *src = rendered ? rendered : !full_speed && c->ni ? c->ni->img : NULL;
         bool show = c->nav && src;
-        bool street = !full_speed && show && rendered && d->nav_next_street[0];
+        bool street = !full_speed && show && rendered && d->man_main != HUD_NAV_OFFROAD && d->nav_next_street[0];
         vis(mn_street, street);
         if (street) set_text(mn_street, d->nav_next_street);
 
@@ -754,7 +764,7 @@ static void mn_update(const HudData *d, uint32_t now, const MinCtx *c)
             char num[16], unit[12];
             snprintf(num, sizeof num, "%.*s", k, s);
             snprintf(unit, sizeof unit, "%s", s + k);
-            mn_readout(mn_dist_num, mn_dist_unit, num, unit, full_speed ? FULL_NAV_CX : MN_LZ_CX);
+            mn_readout(mn_dist_num, mn_dist_unit, num, unit, full_speed ? FULL_NAV_CX : MN_LZ_CX, 640);
         } else {
             vis(mn_dist_num, false);
             vis(mn_dist_unit, false);
@@ -781,7 +791,8 @@ static void mn_update(const HudData *d, uint32_t now, const MinCtx *c)
             set_font(mn_spd, font);
             if (lv_obj_get_style_text_letter_space(mn_spd, LV_PART_MAIN) != space)
                 lv_obj_set_style_text_letter_space(mn_spd, space, 0);
-            int w = mn_digits(mn_spd, font, buf, MN_CZ_CX, base, &left);
+            int cx = full_speed ? MN_CZ_CX : MN_SPD_CX;
+            int w = mn_digits(mn_spd, font, buf, cx, base, &left);
             /* превышение — красная обводка вокруг белых цифр */
             static const int8_t off[8][2] = { {-3,0},{3,0},{0,-3},{0,3},{-2,-2},{2,-2},{-2,2},{2,2} };
             for (int i = 0; i < 8; i++) {
@@ -790,7 +801,7 @@ static void mn_update(const HudData *d, uint32_t now, const MinCtx *c)
                     set_font(mn_spd_ol[i], font);
                     if (lv_obj_get_style_text_letter_space(mn_spd_ol[i], LV_PART_MAIN) != space)
                         lv_obj_set_style_text_letter_space(mn_spd_ol[i], space, 0);
-                    mn_digits(mn_spd_ol[i], font, buf, MN_CZ_CX, base, NULL);
+                    mn_digits(mn_spd_ol[i], font, buf, cx, base, NULL);
                     mn_dx = mn_dy = 0;
                     if (lv_obj_get_style_text_opa(mn_spd_ol[i], LV_PART_MAIN) != c->ov_opa) lv_obj_set_style_text_opa(mn_spd_ol[i], (lv_opa_t)c->ov_opa, 0);
                 }
@@ -861,7 +872,6 @@ static void mn_update(const HudData *d, uint32_t now, const MinCtx *c)
                     (!c->lim_on && (c->acc_on || c->obj_warn));
         vis(mn_acc_box, icon);
         if (icon) {
-            uint32_t car = c->acc_on ? (c->acc_status == 3 ? MN_GREEN : c->acc_status == 4 ? 0xffffff : MN_CAR_GREY) : MN_CAR_GREY;
             uint32_t lane_idle = ((c->acc_on && c->acc_status >= 3) || swa_any) ? MN_LANE_GREY : MN_LANE_DARK;   /* Side Assist — серые полосы */
             for (int side = 0; side < 2; side++) {
                 uint8_t lv  = side ? d->lka_line_r : d->lka_line_l;
@@ -870,18 +880,28 @@ static void mn_update(const HudData *d, uint32_t now, const MinCtx *c)
                 if (c->lka_on) {
                     if (wr || lv == 3)  col = ((now % 500) < 250) ? C_ORANGE : MN_LANE_DARK;
                     else if (lv == 2)   col = MN_GREEN;
-                    else                col = MN_YELLOW;
+                    else                col = MN_LANE_YELLOW;
                 } else if (c->aca_on)   col = MN_GREEN;
                 else                    col = lane_idle;
                 set_img_color(side ? mn_lane_r : mn_lane_l, col);
             }
             bool veh = !c->lim_on;                       /* при лимитере машин и радара нет — только полосы */
             vis(mn_own, veh);
-            if (veh) set_img_color(mn_own, car);
+            if (veh) {
+                bool active = c->acc_on && c->acc_status == 3;
+                const lv_img_dsc_t *own = full_speed
+                    ? (active ? &img_c_own : &img_c_own_grey)
+                    : (active ? &img_m_own : &img_m_own_grey);
+                set_img_source(mn_own, own);
+            }
             vis(mn_lead, veh && c->obj);
-            if (veh && c->obj) set_img_color(mn_lead, c->obj_warn ? C_OBJ_WARN : car);
+            if (veh && c->obj) {
+                const lv_img_dsc_t *lead = full_speed
+                    ? (c->obj_warn ? &img_c_lead_red : &img_c_lead)
+                    : (c->obj_warn ? &img_m_lead_red : &img_m_lead);
+                set_img_source(mn_lead, lead);
+            }
             vis(mn_arcs, veh && c->arcs);
-            if (veh && c->arcs) set_img_color(mn_arcs, car);
         }
         bool tl = (c->swa_i | c->swa_w) & 1, tr = (c->swa_i | c->swa_w) & 2;
         if (c->swa_w) { bool ph = (now % 400) < 200; tl = tl && ph; tr = tr && ph; }
@@ -898,7 +918,7 @@ static void mn_update(const HudData *d, uint32_t now, const MinCtx *c)
             snprintf(buf, sizeof buf, "%u", spd((raw * 32u + 50u) / 100u));
             bool dim = acc_num && d->acc_status == 2;
             mn_readout(mn_set_num, mn_set_unit, buf, g_units == HUD_UNITS_MI ? "mph" : tx->kmh,
-                       full_speed ? FULL_ACC_CX : MN_RZ_CX);
+                       full_speed ? FULL_ACC_CX : MN_RZ_CX, 640 - MN_ACC_RIGHT_MARGIN);
             set_text_color(mn_set_num, dim ? 0x828282 : 0xffffff);
             set_text_color(mn_set_unit, dim ? 0x6e6e6e : MN_UNIT_SMALL);
         } else {
@@ -1107,12 +1127,11 @@ static void hud_update_cb(lv_timer_t *t)
     bool lka_on = (d.valid & V_LKA) && d.lka_state != LKA_OFF;
     bool aca_on = acc_on && d.aca_lane == 2;          /* удержание в полосе в составе ACC */
     /* машина впереди (ACC_Relevantes_Objekt_02):
-       1 — цель ACC: только при включённом ACC, цветом ACC;
+       1 — цель при регулировании или временном превышении, белым;
        2 — предупреждение (опасная дистанция): ВСЕГДА, даже при выключенном ACC, красным */
     bool obj_warn = (d.valid & V_ACC) && d.acc_object == 2;
-    bool obj = obj_warn || (acc_on && d.acc_object == 1);
-    /* радар (волны): пока ACC регулирует (status 3, машинка зелёная) — всегда, даже без машины впереди;
-       при status 4 (значок белый) — только когда впереди есть цель, как раньше */
+    bool obj = obj_warn || (acc_on && d.acc_status != 2 && d.acc_object == 1);
+    /* Радар: при регулировании всегда, при временном превышении — когда есть цель. */
     bool arcs = (acc_on && d.acc_status == 3) || (obj && d.acc_status == 4);
     /* Side Assist: машина сбоку — полоска этой стороны красная (поверх цвета LKA),
        попытка перестроения — мигает красным + звук. Работает и без LKA / ACC. */
@@ -1233,10 +1252,7 @@ static void hud_update_cb(lv_timer_t *t)
     uint8_t doors = 0;
     if (d.valid & V_DOORS) doors |= d.doors & (DOOR_FL | DOOR_FR | DOOR_RL | DOOR_RR | DOOR_TRUNK);
     if (d.valid & V_HOOD)  doors |= d.doors & DOOR_HOOD;
-    for (int i = 0; i < 6; i++) {
-        vis(car_under[i], doors & (1u << i));
-        vis(car_part[i],  doors & (1u << i));
-    }
+    for (int i = 0; i < 6; i++) vis(car_part[i], doors & (1u << i));
     vis(car_box, doors != 0 && !ps);
 
     /* --- навигация --- */
@@ -1315,6 +1331,14 @@ static lv_obj_t *car_img(lv_obj_t *parent, const lv_img_dsc_t *src, int x, int y
     lv_img_set_src(i, src);
     lv_obj_set_style_img_recolor(i, lv_color_hex(col), 0);
     lv_obj_set_style_img_recolor_opa(i, LV_OPA_COVER, 0);
+    lv_obj_set_pos(i, x, y);
+    return i;
+}
+
+static lv_obj_t *sprite_img(lv_obj_t *parent, const lv_img_dsc_t *src, int x, int y)
+{
+    lv_obj_t *i = lv_img_create(parent);
+    lv_img_set_src(i, src);
     lv_obj_set_pos(i, x, y);
     return i;
 }
@@ -1943,24 +1967,23 @@ void build_hud_mockup(void)
     lv_obj_set_size(car_box, 192, 140);
     lv_obj_set_pos(car_box, MN_ARROW_X, 5);
     lv_obj_clear_flag(car_box, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
-    car_img(car_box, &img_car_body,   CAR_BODY_X,   CAR_BODY_Y,   C_CAR_BODY);
-    car_img(car_box, &img_car_lights, CAR_LIGHTS_X, CAR_LIGHTS_Y, C_CAR_LIGHTS);
-    {
-        static const lv_img_dsc_t *under[6] = { &img_car_fl_under, &img_car_fr_under, &img_car_rl_under,
-                                                &img_car_rr_under, &img_car_hood_under, &img_car_trunk_under };
-        static const lv_img_dsc_t *part[6]  = { &img_car_fl, &img_car_fr, &img_car_rl,
-                                                &img_car_rr, &img_car_hood, &img_car_trunk };
-        static const int16_t ux[6] = { CAR_FL_UNDER_X, CAR_FR_UNDER_X, CAR_RL_UNDER_X, CAR_RR_UNDER_X, CAR_HOOD_UNDER_X, CAR_TRUNK_UNDER_X };
-        static const int16_t uy[6] = { CAR_FL_UNDER_Y, CAR_FR_UNDER_Y, CAR_RL_UNDER_Y, CAR_RR_UNDER_Y, CAR_HOOD_UNDER_Y, CAR_TRUNK_UNDER_Y };
-        static const int16_t px[6] = { CAR_FL_X, CAR_FR_X, CAR_RL_X, CAR_RR_X, CAR_HOOD_X, CAR_TRUNK_X };
-        static const int16_t py[6] = { CAR_FL_Y, CAR_FR_Y, CAR_RL_Y, CAR_RR_Y, CAR_HOOD_Y, CAR_TRUNK_Y };
-        for (int i = 0; i < 6; i++) {
-            car_under[i] = car_img(car_box, under[i], ux[i], uy[i], 0x000000);
-            car_part[i]  = car_img(car_box, part[i],  px[i], py[i], C_CAR_OPEN);
-            lv_obj_add_flag(car_under[i], LV_OBJ_FLAG_HIDDEN);
-        }
+    int car_x = (192 - img_doors_body.header.w) / 2;
+    sprite_img(car_box, &img_doors_body, car_x, 0);
+    static const struct {
+        const lv_img_dsc_t *image;
+        int x, y;
+    } parts[] = {
+        {&img_doors_fl, DOORS_FL_X, DOORS_FL_Y},
+        {&img_doors_fr, DOORS_FR_X, DOORS_FR_Y},
+        {&img_doors_rl, DOORS_RL_X, DOORS_RL_Y},
+        {&img_doors_rr, DOORS_RR_X, DOORS_RR_Y},
+        {&img_doors_hood, DOORS_HOOD_X, DOORS_HOOD_Y},
+        {&img_doors_trunk, DOORS_TRUNK_X, DOORS_TRUNK_Y},
+    };
+    for (int i = 0; i < 6; i++) {
+        car_part[i] = sprite_img(car_box, parts[i].image, car_x + parts[i].x, parts[i].y);
+        lv_obj_add_flag(car_part[i], LV_OBJ_FLAG_HIDDEN);
     }
-    for (int i = 0; i < 6; i++) lv_obj_add_flag(car_part[i], LV_OBJ_FLAG_HIDDEN);
     lv_obj_add_flag(car_box, LV_OBJ_FLAG_HIDDEN);
 
     /* Pre sense: красный треугольник + надпись, поверх стрелки и машинки */

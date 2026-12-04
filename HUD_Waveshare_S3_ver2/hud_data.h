@@ -53,6 +53,7 @@ extern "C" {
 enum { LKA_OFF = 0, LKA_PASSIVE = 1, LKA_ACTIVE = 2, LKA_INTERVENE = 3 };
 
 enum { HUD_NAV_MAX_LANES = 16, HUD_NAV_MAX_SIDE_STREETS = 16, HUD_NAV_COURSES = 7, HUD_NAV_NO_COURSE = 255 };
+enum { HUD_NAV_OFFROAD = 0x06 };
 
 typedef struct {
     uint8_t directions;     /* прямо, три левых, три правых курса */

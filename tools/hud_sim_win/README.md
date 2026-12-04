@@ -1,6 +1,6 @@
 # HUD_Waveshare_S3_ver2 — Windows simulator
 
-**Simulator version 1.1.1** · [Русская версия](README_ru.md)
+**Simulator version 1.3.0** · [Русская версия](README_ru.md)
 
 The program shows the 640×172 HUD screen on a computer and plays recorded sniffer logs (`can_log_NNNN.txt`) into it.
 The screen is drawn by **the same code as in the firmware**: `hud_mockup.c`, `can_decode.c` (for MLB-Evo and for MQB),

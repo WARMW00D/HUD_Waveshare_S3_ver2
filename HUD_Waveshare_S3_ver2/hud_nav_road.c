@@ -1,4 +1,5 @@
 #include "hud_nav_road.h"
+#include "hud_offroad_texture.h"
 #include <math.h>
 #include <string.h>
 #ifdef ESP_PLATFORM
@@ -20,14 +21,14 @@ enum { LEFT, STRAIGHT, RIGHT, APPROACH_ONLY, UNSELECTED };
 typedef enum { ROAD_SURFACE, ROAD_MARKINGS, ROAD_ROUTE } RoadPass;
 typedef struct {
     lv_color_t pixels[ROAD_W * ROAD_H];
-    uint8_t bed[ROAD_W * ROAD_H];   /* Покрытие полотна и прозрачность его концов. */
+    uint8_t bed[ROAD_W * ROAD_H];
+    uint8_t route[ROAD_W * ROAD_H];
 } RoadBuffer;
 
 static RoadBuffer *buffer;
 static lv_img_dsc_t image;
 static const NavImg *last_icon;
 static bool last_arrow_only;
-static bool smooth_arrow;
 static lv_area_t last_arrow_bounds;
 static struct {
     bool measuring;
@@ -58,15 +59,9 @@ static Point project(Point p)
     float x = p.x * road_width.scale + road_width.offset;
     return (Point){x * (ROAD_W - 1) / 467.f, p.y * (ROAD_H - 1) / 180.f};
 }
-static bool road_pixel(int x, int y)
-{
-    if (x < 0 || x >= ROAD_W || y < 0 || y >= ROAD_H) return false;
-    unsigned i = y * ROAD_W + x;
-    return buffer->bed[i] != 0;
-}
-
-/* Scanline по центрам пикселей. Цвет NULL добавляет фигуру в общую маску полотна. */
-static void raster_polygon(const Point *points, unsigned n, const lv_color_t *color, const uint8_t *opacity)
+/* Две подстроки на пиксель и точное покрытие по X. Каждый слой
+   сводится один раз, поэтому на стыках сегментов нет тёмных швов. */
+static void raster_polygon(const Point *points, unsigned n, uint8_t *mask, const uint8_t *opacity)
 {
     if (road_width.measuring) {
         for (unsigned i = 0; i < n; ++i) {
@@ -82,12 +77,12 @@ static void raster_polygon(const Point *points, unsigned n, const lv_color_t *co
         top = fminf(top, p[i].y);
         bottom = fmaxf(bottom, p[i].y);
     }
-    int samples = smooth_arrow ? 2 : 1;
-    int first = (int)fmaxf(0, smooth_arrow ? floorf(top) : ceilf(top - .5f));
-    int end = (int)fminf(ROAD_H, ceilf(smooth_arrow ? bottom : bottom - .5f));
+    int first = (int)fmaxf(0, floorf(top));
+    int end = (int)fminf(ROAD_H, ceilf(bottom));
     for (int y = first; y < end; ++y) {
-        for (int sample = 0; sample < samples; ++sample) {
-            float center = y + (sample + .5f) / samples, left = INFINITY, right = -INFINITY;
+        for (int sample = 0; sample < 2; ++sample) {
+            float center = y + (sample + .5f) / 2;
+            float left = INFINITY, right = -INFINITY;
             float left_opacity = 255, right_opacity = 255;
             for (unsigned i = 0, j = n - 1; i < n; j = i++) {
                 Point a = p[j], b = p[i];
@@ -100,67 +95,47 @@ static void raster_polygon(const Point *points, unsigned n, const lv_color_t *co
             }
             if (!(left < right)) continue;
             float step = opacity ? (right_opacity - left_opacity) / (right - left) : 0;
-            if (smooth_arrow) {
-                /* Две подстроки и точное покрытие пикселя по X. Соседние
-                   полигоны дополняют покрытие на общем крае. */
-                int x0 = (int)fmaxf(0, floorf(left));
-                int x1 = (int)fminf(ROAD_W, ceilf(right));
-                for (int x = x0; x < x1; ++x) {
-                    unsigned i = y * ROAD_W + x;
-                    float lo = fmaxf(x, left), hi = fminf(x + 1, right);
-                    float alpha = left_opacity + ((lo + hi) * .5f - left) * step;
-                    unsigned add = (unsigned)((hi - lo) * ease(alpha / 255.f) * 127.5f + .5f);
-                    buffer->bed[i] = LV_MIN(255, buffer->bed[i] + add);
-                }
-                continue;
-            }
-            int x0 = (int)fmaxf(0, ceilf(left - .5f));
-            int x1 = (int)fminf(ROAD_W, ceilf(right - .5f));
+            int x0 = (int)fmaxf(0, floorf(left));
+            int x1 = (int)fminf(ROAD_W, ceilf(right));
             for (int x = x0; x < x1; ++x) {
                 unsigned i = y * ROAD_W + x;
-                uint8_t alpha = (uint8_t)(left_opacity + (x + .5f - left) * step + .5f);
-                if (color) {
-                    if (alpha == 255) buffer->pixels[i] = *color;
-                    else if (alpha != 0)
-                        buffer->pixels[i] = lv_color_mix(*color, buffer->pixels[i],
-                                                        (uint8_t)(255 * ease(alpha / 255.f) + .5f));
-                } else if (alpha > buffer->bed[i]) {
-                    buffer->bed[i] = alpha;
-                }
+                float lo = fmaxf(x, left), hi = fminf(x + 1, right);
+                float alpha = left_opacity + ((lo + hi) * .5f - left) * step;
+                unsigned coverage = (unsigned)((hi - lo) * ease(alpha / 255.f) * 127.5f + .5f);
+                mask[i] = LV_MIN(255, mask[i] + coverage);
             }
         }
     }
 }
 
-static void polygon(const Point *points, unsigned n, const lv_color_t *color)
+static void polygon(const Point *points, unsigned n, uint8_t *mask)
 {
-    raster_polygon(points, n, color, NULL);
+    raster_polygon(points, n, mask, NULL);
 }
 
-static void stroke(Point a, Point b, lv_color_t color)
+static void composite_route(void)
 {
-    a = project(a);
-    b = project(b);
-    Point d = sub(b, a);
-    int steps = (int)ceilf(fmaxf(fabsf(d.x), fabsf(d.y)));
-    for (int i = 0; i <= steps; ++i) {
-        Point p = steps ? add(a, scale(d, (float)i / steps)) : a;
-        int x = (int)floorf(p.x), y = (int)floorf(p.y);
-        if (road_pixel(x, y)) buffer->pixels[y * ROAD_W + x] = color;
+    const lv_color_t white = lv_color_white();
+    for (unsigned i = 0; i < ROAD_W * ROAD_H; ++i) {
+        uint8_t opacity = buffer->route[i];
+        if (opacity)
+            buffer->pixels[i] = lv_color_mix(white, buffer->pixels[i], opacity);
     }
 }
 
-static void band_segment(Section a, Section b, float fraction, const lv_color_t *color, const uint8_t *opacity)
+static void stroke(Point a, Point b, lv_color_t color);
+
+static void band_segment(Section a, Section b, float fraction, uint8_t *mask, const uint8_t *opacity)
 {
     Point na = scale(a.normal, a.half * fraction);
     Point nb = scale(b.normal, b.half * fraction);
     Point p[] = {sub(a.center, na), add(a.center, na), add(b.center, nb), sub(b.center, nb)};
-    raster_polygon(p, 4, color, opacity);
+    raster_polygon(p, 4, mask, opacity);
 }
 
 /* Въезд и съезд затухают вдоль оси в экранных пикселях. В стыке
    подъезда с веткой покрытие остаётся полным с обеих сторон. */
-static void road_band(const Section *path, unsigned n, float fraction, const lv_color_t *color,
+static void road_band(const Section *path, unsigned n, float fraction, uint8_t *mask,
                       bool fade_start, bool fade_end)
 {
     float distance[EXIT_POINTS] = {0};
@@ -174,7 +149,7 @@ static void road_band(const Section *path, unsigned n, float fraction, const lv_
         if (fade_end) alpha = fminf(alpha, (distance[n - 1] - distance[i]) / 6.f);
         uint8_t current = (uint8_t)(255 * alpha + .5f);
         uint8_t opacity[] = {previous, previous, current, current};
-        band_segment(path[i - 1], path[i], fraction, color, previous == 255 && current == 255 ? NULL : opacity);
+        band_segment(path[i - 1], path[i], fraction, mask, previous == 255 && current == 255 ? NULL : opacity);
         previous = current;
     }
 }
@@ -192,7 +167,7 @@ static void dashes(const Section *path, unsigned n, bool approach)
             stroke(edge(path[i]), edge(path[i + 1]), color);
 }
 
-static void arrow(const Section *path, unsigned n, float width_scale, bool fade_start)
+static void arrow(const Section *path, unsigned n, float width_scale, bool fade_start, bool continuous_taper)
 {
     float distance[EXIT_POINTS];
     distance[0] = 0;
@@ -204,15 +179,35 @@ static void arrow(const Section *path, unsigned n, float width_scale, bool fade_
     unsigned neck = tip - 1;
     while (neck > 0 && distance[tip] - distance[neck] < 13) --neck;
 
-    lv_color_t color = lv_color_white();
-    road_band(path, neck + 1, .5f, &color, fade_start, false);
-
     Point c = path[neck].center, end = path[tip].center, d = sub(end, c);
     float norm = length(d);
     if (norm < .01f) return;
-    Point wing = scale((Point){-d.y, d.x}, .86f * fminf(12 * width_scale, path[neck].half) / norm);
+    Point normal = scale((Point){-d.y, d.x}, 1 / norm);
+    float half_wing = .86f * fminf(12 * width_scale, path[neck].half);
+    if (continuous_taper) {
+        /* Профиль NavRoad из P4 2.9.6: повторяем перспективу полотна,
+           плавно доводя ширину до узкой шейки перед наконечником. */
+        half_wing = .86f * fminf(10 * width_scale, .94f * path[neck].half);
+        float stem = .38f * half_wing;
+        float base = .5f * path[0].half;
+        float taper_range = path[0].half - path[neck].half;
+        Section shaft[EXIT_POINTS];
+        for (unsigned i = 0; i < neck; ++i) {
+            float fraction = taper_range > 0
+                ? (path[i].half - path[neck].half) / taper_range
+                : 1 - distance[i] / distance[neck];
+            float half = stem + (base - stem) * powf(fmaxf(0, fminf(1, fraction)), 1.15f);
+            shaft[i] = (Section){path[i].center, path[i].normal, half};
+        }
+        shaft[neck] = (Section){c, normal, stem};
+        road_band(shaft, neck + 1, 1, buffer->route, fade_start, false);
+    } else {
+        road_band(path, neck + 1, .5f, buffer->route, fade_start, false);
+    }
+
+    Point wing = scale(normal, half_wing);
     Point p[] = {sub(c, wing), add(c, wing), end};
-    polygon(p, 3, &color);
+    polygon(p, 3, buffer->route);
 }
 
 static unsigned group_index(uint8_t course)
@@ -282,7 +277,7 @@ static void paint_path(const Section *path, unsigned n, RoadPass pass, bool appr
 {
     switch (pass) {
     case ROAD_SURFACE:
-        road_band(path, n, 1, NULL, approach, !approach);
+        road_band(path, n, 1, buffer->bed, approach, !approach);
         break;
     case ROAD_MARKINGS:
         if (divider) dashes(path, n, approach);
@@ -290,24 +285,12 @@ static void paint_path(const Section *path, unsigned n, RoadPass pass, bool appr
     case ROAD_ROUTE:
         if (!selected) break;
         if (approach) {
-            lv_color_t white = lv_color_white();
-            road_band(path, n, .5f, &white, true, false);
+            road_band(path, n, .5f, buffer->route, true, false);
         } else {
-            arrow(path, n, 1, false);
+            arrow(path, n, 1, false, false);
         }
         break;
     }
-}
-
-static void thin_cue(Point joint, Point tip, float half, lv_color_t color)
-{
-    stroke(joint, tip, color);
-    Point d = sub(tip, joint);
-    float norm = length(d);
-    Point base = sub(tip, scale(d, 7 / norm));
-    Point wing = scale((Point){-d.y, d.x}, fminf(5, half * .32f) / norm);
-    Point p[] = {tip, add(base, wing), sub(base, wing)};
-    polygon(p, 3, &color);
 }
 
 static Point cubic(Point a, Point b, Point c, Point d, float t)
@@ -326,9 +309,8 @@ static float dot(Point a, Point b)
 
 /* Капсулы вокруг дуги и треугольник наконечника рисуются одним покрытием,
    поэтому на стыках сегментов нет более тёмных пятен. Координаты экранные. */
-static void smooth_cue(const Point *path, unsigned n, const Point *head, lv_color_t color)
+static void smooth_cue(const Point *path, unsigned n, const Point *head, float radius, lv_color_t color)
 {
-    const float radius = .95f;
     float left = path[0].x, right = left, top = path[0].y, bottom = top;
     Point step[CUE_STEPS], inverse_step[CUE_STEPS], inward[3];
     for (unsigned i = 0; i + 1 < n; ++i) {
@@ -354,7 +336,8 @@ static void smooth_cue(const Point *path, unsigned n, const Point *head, lv_colo
     int y0 = (int)fmaxf(0, floorf(top - 1.5f)), y1 = (int)fminf(ROAD_H, ceilf(bottom + 1.5f));
     for (int y = y0; y < y1; ++y) {
         for (int x = x0; x < x1; ++x) {
-            if (!road_pixel(x, y)) continue;
+            unsigned index = y * ROAD_W + x;
+            if (!buffer->bed[index]) continue;
             Point sample = {x + .5f, y + .5f};
             float dist_sq = INFINITY;
             for (unsigned i = 0; i + 1 < n; ++i) {
@@ -371,11 +354,28 @@ static void smooth_cue(const Point *path, unsigned n, const Point *head, lv_colo
                 coverage = fmaxf(coverage, edge + .5f);
             }
             if (coverage <= 0) continue;
-            unsigned index = y * ROAD_W + x;
-            uint8_t opacity = (uint8_t)(255 * fminf(1, coverage) + .5f);
+            uint8_t opacity = (uint8_t)(buffer->bed[index] * fminf(1, coverage) + .5f);
             buffer->pixels[index] = lv_color_mix(color, buffer->pixels[index], opacity);
         }
     }
+}
+
+static void stroke(Point a, Point b, lv_color_t color)
+{
+    Point segment[] = {project(a), project(b)};
+    smooth_cue(segment, 2, NULL, .5f, color);
+}
+
+static void thin_cue(Point joint, Point tip, float half, lv_color_t color)
+{
+    Point d = sub(tip, joint);
+    float norm = length(d);
+    if (norm < .01f) return;
+    Point base = sub(tip, scale(d, 7 / norm));
+    Point wing = scale((Point){-d.y, d.x}, fminf(5, half * .32f) / norm);
+    Point head[] = {project(tip), project(add(base, wing)), project(sub(base, wing))};
+    Point shaft[] = {project(joint), project(tip)};
+    smooth_cue(shaft, 2, head, .5f, color);
 }
 
 static void curved_cue(Point joint, Point incoming, Point tip, float turn, lv_color_t color)
@@ -392,7 +392,7 @@ static void curved_cue(Point joint, Point incoming, Point tip, float turn, lv_co
         path[i] = cubic(joint, control1, control2, neck, (float)i / CUE_STEPS);
     Point wing = scale((Point){-outgoing.y, outgoing.x}, 2.45f);
     Point head[] = {tip, add(neck, wing), sub(neck, wing)};
-    smooth_cue(path, CUE_STEPS + 1, head, color);
+    smooth_cue(path, CUE_STEPS + 1, head, .95f, color);
 }
 
 static void cues(const HudData *d, const uint8_t *preferred, bool over_route)
@@ -428,7 +428,7 @@ static void cues(const HudData *d, const uint8_t *preferred, bool over_route)
                 else thin_cue(joint, tip, half, color);
             }
         }
-        if (wide) smooth_cue(stem, 2, NULL, stem_color);
+        if (wide) smooth_cue(stem, 2, NULL, .95f, stem_color);
     }
 }
 
@@ -510,6 +510,7 @@ static void network(const HudData *d, uint8_t course, RoadPass pass)
             paint_path(path, EXIT_POINTS, pass, false, rank + 1 < group->count, chosen[i] == g);
         }
     }
+    if (pass == ROAD_ROUTE) composite_route();
     if (pass != ROAD_SURFACE) cues(d, preferred, pass == ROAD_ROUTE);
 }
 
@@ -554,8 +555,46 @@ static void single_road(uint8_t course, bool paint)
         depth = fmaxf(0, fminf(depth, (path[i].center.y - 6) / (175 - 6)));
         path[i].half = width_scale * (3 + 39 * powf(depth, course ? 2.35f : 1.24f));
     }
-    if (paint) arrow(path, EXIT_POINTS, width_scale, true);
-    else road_band(path, EXIT_POINTS, 1, NULL, true, true);
+    if (paint) arrow(path, EXIT_POINTS, width_scale, true, true);
+    else road_band(path, EXIT_POINTS, 1, buffer->bed, true, true);
+}
+
+static void offroad_track(uint8_t direction, lv_area_t *bounds)
+{
+    const unsigned top = 4;
+    const float center = (ROAD_W - 1) * .5f;
+    const float texture_center = (OFFROAD_TEX_W - 1) * .5f;
+    const float zoom_x = bounds ? .65f : 1.f;
+    /* BAP: 0x40 налево, 0xC0 направо. Для 0x80 берём левую сторону. */
+    int angle = direction <= 128 ? direction : (int)direction - 256;
+    float remaining = 1.f - fabsf(angle / 128.f);
+    float bend_x = copysignf(78.f * (1.f - remaining * remaining * remaining), -angle);
+    lv_color_t palette[sizeof offroad_palette / sizeof offroad_palette[0]];
+    for (unsigned i = 0; i < sizeof palette / sizeof palette[0]; ++i) {
+        const uint8_t *rgb = offroad_palette[i];
+        palette[i] = lv_color_make(rgb[0], rgb[1], rgb[2]);
+    }
+
+    /* Смещаем поперечные сечения обеих колей вместе. Нижняя точка
+       остаётся на оси зоны навигации при любом направлении. */
+    for (unsigned y = 0; y < OFFROAD_TEX_H; ++y) {
+        float distance = 1.f - (float)y / (OFFROAD_TEX_H - 1);
+        float row_center = center + bend_x * distance * distance * zoom_x;
+        const uint8_t *row = offroad_texels + y * OFFROAD_TEX_W;
+        for (unsigned x = 0; x < ROAD_W; ++x) {
+            float source_x = (x - row_center) / zoom_x + texture_center;
+            if (source_x < 0 || source_x >= OFFROAD_TEX_W) continue;
+            unsigned left = (unsigned)source_x;
+            unsigned right = LV_MIN(left + 1, OFFROAD_TEX_W - 1);
+            uint8_t weight = (uint8_t)((source_x - left) * 255.f + .5f);
+            buffer->pixels[(top + y) * ROAD_W + x] = lv_color_mix(palette[row[right]], palette[row[left]], weight);
+        }
+    }
+    if (bounds) {
+        /* Общая рамка всех направлений удерживает ближний край по центру
+           компактной зоны, когда изгиб меняется. */
+        *bounds = (lv_area_t){34, top, ROAD_W - 35, top + OFFROAD_TEX_H - 1};
+    }
 }
 
 static void color_bed(void)
@@ -565,10 +604,16 @@ static void color_bed(void)
     for (int y = 0; y < ROAD_H; ++y) {
         lv_color_t bed = lv_color_mix(near, far, y * 255 / (ROAD_H - 1));
         for (int x = 0; x < ROAD_W; ++x) {
-            if (!road_pixel(x, y)) continue;
-            bool edge = !road_pixel(x - 1, y) || !road_pixel(x + 1, y) ||
-                        (!road_pixel(x, y - 1) || (y < ROAD_H - 5 && !road_pixel(x, y + 1)));
-            buffer->pixels[y * ROAD_W + x] = edge ? rim : bed;
+            unsigned index = y * ROAD_W + x;
+            unsigned coverage = buffer->bed[index];
+            if (!coverage) continue;
+            unsigned inner = coverage;
+            if (x > 0) inner = LV_MIN(inner, buffer->bed[index - 1]);
+            if (x + 1 < ROAD_W) inner = LV_MIN(inner, buffer->bed[index + 1]);
+            if (y > 0) inner = LV_MIN(inner, buffer->bed[index - ROAD_W]);
+            if (y < ROAD_H - 5) inner = LV_MIN(inner, buffer->bed[index + ROAD_W]);
+            lv_color_t surface = lv_color_mix(rim, bed, (uint8_t)((coverage - inner) * 255 / coverage));
+            buffer->pixels[index] = lv_color_mix(surface, lv_color_black(), (uint8_t)coverage);
         }
     }
 }
@@ -598,7 +643,7 @@ static void ring_arm_section(Point a, Point b, Point axis)
 {
     Point quad[] = {a, b, {b.x, -b.y}, {a.x, -a.y}};
     for (unsigned i = 0; i < 4; ++i) quad[i] = ring_project(ring_rotate(quad[i], axis));
-    polygon(quad, 4, NULL);
+    polygon(quad, 4, buffer->bed);
 }
 
 static void ring_arm(float angle, float outer, float end, float near, float far)
@@ -661,7 +706,6 @@ static void ring_route(float bearing, float sign, float radius, float start_offs
         route[n++] = cubic(arc_end, into_exit, exit_control, end, i / (float)RING_JOIN_POINTS);
     if (neck > join) route[n++] = ring_polar(bearing, neck);
 
-    lv_color_t white = lv_color_white();
     Point prev_left = {0}, prev_right = {0};
     for (unsigned i = 0; i < n; ++i) {
         Point tangent = sub(route[i + (i + 1 < n)], route[i - (i > 0)]);
@@ -669,14 +713,14 @@ static void ring_route(float bearing, float sign, float radius, float start_offs
         Point normal = norm > .00001f ? scale((Point){-tangent.y, tangent.x},
                                                (i ? width : entry_width) / norm) : (Point){width, 0};
         Point left = ring_project(add(route[i], normal)), right = ring_project(sub(route[i], normal));
-        if (i) polygon((Point[]){prev_left, prev_right, right, left}, 4, &white);
+        if (i) polygon((Point[]){prev_left, prev_right, right, left}, 4, buffer->route);
         prev_left = left;
         prev_right = right;
     }
     Point dir = ring_polar(bearing, 1), wing = scale((Point){dir.y, -dir.x}, .145f);
     Point base = scale(dir, neck);
     polygon((Point[]){ring_project(add(base, wing)), ring_project(scale(dir, exit_length - .02f)),
-                      ring_project(sub(base, wing))}, 3, &white);
+                      ring_project(sub(base, wing))}, 3, buffer->route);
 }
 
 static void roundabout(const HudData *d, unsigned side_count, bool arrow_only)
@@ -709,7 +753,7 @@ static void roundabout(const HudData *d, unsigned side_count, bool arrow_only)
             float angle = i * (2 * ring_pi / 96);
             Point next_in = ring_project(ring_polar(angle, inner));
             Point next_out = ring_project(ring_polar(angle, outer));
-            polygon((Point[]){in, out, next_out, next_in}, 4, NULL);
+            polygon((Point[]){in, out, next_out, next_in}, 4, buffer->bed);
             in = next_in;
             out = next_out;
         }
@@ -747,16 +791,16 @@ static void roundabout(const HudData *d, unsigned side_count, bool arrow_only)
     }
     if (ahead) {
         float pos = offset * entry;
-        lv_color_t white = lv_color_white();
         polygon((Point[]){ring_project((Point){pos-.13f, -2.2f}), ring_project((Point){pos+.13f, -2.2f}),
                           ring_project((Point){pos*.7f+.08f, -1}), ring_project((Point){pos*.7f-.08f, -1})},
-                4, &white);
+                4, buffer->route);
     } else {
         ring_route(bearing, sign, 1 + sign*offset*half, offset * entry, exit_length,
                    arrow_only ? .11f : fminf(.08f, half * .70f / lanes),
                    fminf(.13f, entry * .66f / lanes));
     }
     if (arrow_only) return;
+    composite_route();
     /* Затухание на обрезанных краях выездов и у ближнего края подъезда. */
     for (unsigned y = 0; y < ROAD_H; ++y) {
         for (unsigned x = 0; x < 10; ++x) {
@@ -811,19 +855,18 @@ static void uturn_arrow(bool right)
         }
         path[i] = (Section){center, normal, 38 - 14 * t};
     }
-    arrow(path, EXIT_POINTS, 1.5f, true);
+    arrow(path, EXIT_POINTS, 1.5f, true, false);
 }
 
 static void arrival_flag(void)
 {
-    lv_color_t white = lv_color_white();
-    polygon((Point[]){{180, 33}, {190, 33}, {190, 154}, {180, 154}}, 4, &white);
+    polygon((Point[]){{180, 33}, {190, 33}, {190, 154}, {180, 154}}, 4, buffer->route);
     for (unsigned y = 0; y < 3; ++y) {
         for (unsigned x = 0; x < 5; ++x) {
             if ((x + y) & 1u) continue;
             float left = 190 + 22 * x, top = 33 + 19 * y;
             polygon((Point[]){{left, top}, {left + 22, top}, {left + 22, top + 19}, {left, top + 19}},
-                    4, &white);
+                    4, buffer->route);
         }
     }
 }
@@ -832,10 +875,12 @@ const lv_img_dsc_t *hud_nav_road(const HudData *d, lv_area_t *arrow_bounds, bool
 {
     *changed = false;
     bool arrow_only = arrow_bounds != NULL;
+    bool offroad = d->man_main == HUD_NAV_OFFROAD;
     bool circle = false, uturn = false, arrived = false;
     uint8_t course = hud_nav_course(d->man_dir);
     switch (d->man_main) {
     case 0: case 1: case 0x09: case 0x0A: return NULL;
+    case HUD_NAV_OFFROAD: course = d->man_dir; break;
     case 0x03:
         if (!arrow_only) return NULL;
         arrived = true;
@@ -859,7 +904,7 @@ const lv_img_dsc_t *hud_nav_road(const HudData *d, lv_area_t *arrow_bounds, bool
         if (!arrow_only) return NULL;
         break;
     }
-    if (arrow_only && !circle && course == HUD_NAV_NO_COURSE && d->man_dir != 255)
+    if (arrow_only && !offroad && !circle && course == HUD_NAV_NO_COURSE && d->man_dir != 255)
         uturn = !arrived;
     if (uturn) course = d->man_dir > 0x80;
     if (arrived) course = 0;
@@ -867,8 +912,8 @@ const lv_img_dsc_t *hud_nav_road(const HudData *d, lv_area_t *arrow_bounds, bool
         circle = false;
         course = 0;
     }
-    unsigned count = arrow_only ? 0 : d->nav_lane_count;
-    if (count > HUD_NAV_MAX_LANES || (!circle && !count && course == HUD_NAV_NO_COURSE)) return NULL;
+    unsigned count = arrow_only || offroad ? 0 : d->nav_lane_count;
+    if (count > HUD_NAV_MAX_LANES || (!offroad && !circle && !count && course == HUD_NAV_NO_COURSE)) return NULL;
 
     if (!prepare_buffer()) return NULL;
     size_t bytes = count * sizeof d->nav_lanes[0];
@@ -882,10 +927,12 @@ const lv_img_dsc_t *hud_nav_road(const HudData *d, lv_area_t *arrow_bounds, bool
     }
 
     memset(buffer, 0, sizeof *buffer);
-    smooth_arrow = arrow_only;
     road_width.scale = 1;
     road_width.offset = 0;
-    if (arrived) {
+    if (offroad) {
+        offroad_track(course, arrow_bounds);
+        if (arrow_bounds) last_arrow_bounds = *arrow_bounds;
+    } else if (arrived) {
         arrival_flag();
     } else if (uturn) {
         uturn_arrow(course != 0);
@@ -900,30 +947,27 @@ const lv_img_dsc_t *hud_nav_road(const HudData *d, lv_area_t *arrow_bounds, bool
         } else single_road(course, false);
         color_bed();
         if (count) network(d, course, ROAD_MARKINGS);
-        for (unsigned i = 0; i < ROAD_W * ROAD_H; ++i) {
-            if (buffer->bed[i] == 255) continue;
-            uint8_t opacity = (uint8_t)(255 * ease(buffer->bed[i] / 255.f) + .5f);
-            buffer->pixels[i] = lv_color_mix(buffer->pixels[i], lv_color_black(), opacity);
-        }
-
         /* Стрелка рисуется поверх полотна, чтобы наконечник был белым. */
-        if (count) network(d, course, ROAD_ROUTE);
-        else single_road(course, true);
+        if (count) {
+            network(d, course, ROAD_ROUTE);
+        } else {
+            single_road(course, true);
+            composite_route();
+        }
     }
 
-    smooth_arrow = false;
     /* Приглушаем узкий горизонт, чтобы он не мешал заголовку. */
-    for (unsigned y = 0; !arrow_only && y < 14; ++y)
+    for (unsigned y = 0; !arrow_only && !offroad && y < 14; ++y)
         for (unsigned x = 0; x < ROAD_W; ++x)
             buffer->pixels[y * ROAD_W + x] = lv_color_mix(buffer->pixels[y * ROAD_W + x],
                                                          lv_color_black(), 40 + y * 215 / 14);
 
-    if (arrow_bounds) {
+    if (arrow_bounds && !offroad) {
         lv_area_t bounds = {ROAD_W, ROAD_H, -1, -1};
         for (int y = 0; y < ROAD_H; ++y) {
             for (int x = 0; x < ROAD_W; ++x) {
                 unsigned i = y * ROAD_W + x;
-                unsigned opacity = buffer->bed[i];
+                unsigned opacity = buffer->route[i];
                 if (circle && y >= ROAD_H - 17) opacity = opacity * (ROAD_H - 1 - y) / 16;
                 if (!opacity) continue;
                 buffer->pixels[i] = lv_color_mix(lv_color_white(), lv_color_black(), (uint8_t)opacity);

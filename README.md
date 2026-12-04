@@ -1,12 +1,20 @@
 # HUD_Waveshare_S3_ver2
 
-Firmware **1.1.1** for the Waveshare ESP32-S3-Touch-LCD-3.49 V2. The default platform is the Audi A4 B9 (MLB-Evo, I-CAN). For MQB (Comfort CAN), select `HUD_PLATFORM_MQB` in `hud_config.h`.
+Firmware **1.3.0** for the Waveshare ESP32-S3-Touch-LCD-3.49 V2. The default platform is the Audi A4 B9 (MLB-Evo, I-CAN). For MQB (Comfort CAN), select `HUD_PLATFORM_MQB` in `hud_config.h`.
 
 [Русская версия](README_ru.md)
 
 The HUD receives vehicle data **directly over CAN through its own transceiver** or **over BLE from an external CAN sniffer or gateway**. [Data source settings](#data-sources).
 
 ## 640×172 display
+
+In 1.3.0, BAP `0x06 OffRoad` is shown as a dirt track with two wheel ruts. Its curve follows `Direction` while the near end stays centered in the navigation area. The HUD shows the distance when navigation provides it. Both layouts support the dirt track. [Simulator frames](preview/hud-1.3.0-offroad.png).
+
+In 1.2.0 the A4 Avant is white with red position lights while ACC is regulating, and dark gray in standby. The target car is white at normal distance and red during a distance warning. Side Assist triangles, Lane Assist lines and the two radar arcs glow, and the lane color follows the Lane Assist state. The door warning shows the white wagon from above, with open doors, the hood and the tailgate highlighted in red. [Simulator frames](preview/hud-1.2.0-assist-and-doors.png).
+
+In 1.1.4, the standard layout uses subpixel coverage to smooth road edges, the white route arrow and lane markings. [Comparison with 1.1.3](preview/hud-1.1.4-antialiasing.png).
+
+In 1.1.3, the white arrow on a single road follows the road's curve and perspective and tapers smoothly to a narrow neck. The profile comes from HUD ESP32-P4 2.9.6 and is used in both layouts. [Simulator frames](preview/hud-1.1.3-direction-arrows.png).
 
 ### Standard mode
 
@@ -15,7 +23,9 @@ The HUD receives vehicle data **directly over CAN through its own transceiver** 
 - The right area shows ACC, Lane Assist, the speed limiter and red Side Assist triangles. Lane Assist lines remain visible with the speed limiter active.
 - Turn indicators are green and hazards are red. Pre sense and open doors, hood or tailgate occupy the navigation area. Brightness follows ambient light and the vehicle dimmer.
 
-![Standard HUD layout at 640×172 with lane guidance and a road sign](preview/hud-1.1.0-normal.png)
+Version 1.1.2 increases the street font from 16 to 21 px and widens the speed digits by about 11% at the same height. The assist panel sits at the right edge. The Side Assist triangles sit 5 px lower, with their outer edges aligned to the outer edges of the Lane Assist lines at the bottom.
+
+![Standard HUD layout at 640×172 with the updated fonts and assist indicators](preview/hud-1.1.2-normal.png)
 
 ### Full-height speed mode
 
@@ -273,14 +283,14 @@ If you do not agree with these terms, do not build or use the Project.
 - Fonts are Montserrat and Roboto Condensed (both SIL OFL 1.1); licences in `tools/fonts/OFL.txt` and `tools/fonts/OFL_RobotoCondensed.txt`. No Audi
   fonts are used.
 - The ACC set-speed icon (`tools/icons/acc_set.png`) comes from a third-party source. Check
-  its status before publishing, or replace it with your own. All other graphics are drawn
-  by the project scripts.
+  its status before publishing, or replace it with your own. The 1.2.0 vehicle artwork was generated with OpenAI image tools and processed into sprites by a project script.
 
 ---
 
 ## Credits
 
 - Developed with the help of **Claude** (Anthropic).
+- **ChatGPT (OpenAI)** contributed to the HUD graphics, assistant indicators, shared renderer and simulator verification.
 - [esp32-CAN-sniffer-logger-screener](https://github.com/WARMW00D/esp32-CAN-sniffer-logger-screener) — sniffer, logger and BLE gateway for connecting the HUD over Bluetooth.
 - [opendbc](https://github.com/commaai/opendbc) — layouts of `LDW_02` and other
   VW MLB/MQB frames.
