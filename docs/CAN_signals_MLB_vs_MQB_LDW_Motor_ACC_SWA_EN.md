@@ -6,7 +6,7 @@ Comparison of two platforms using real sniffer logs against factory/open DBC mat
 
 | Platform | Logs | Matrix |
 |---|---|---|
-| MLB-Evo (Audi A4 B9) | `E:\temp\logs\2026-09-28 … 2026-11-21` (~139 IDs on the bus) | `E:\temp\MLBevo_Gen2_MLBevo_ICAN_KMatrix_V8.21.01F_20210129_EICR.dbc` (factory I-CAN K-Matrix, 561 messages / 4511 signals) |
+| MLB-Evo (Audi A4 B9) | `E:\temp\logs\2026-09-28 … 2026-11-21` (~139 IDs on the bus) | `MLBevo_Gen2_MLBevo_ICAN_KMatrix_V8.21.01F_20210129_EICR.dbc` (factory I-CAN K-Matrix, 561 messages / 4511 signals) |
 | MQB (Skoda Octavia A7) | `E:\temp\logs_mqb\2026-10-24_MQB_Octavia` (4,270,599 frames, 122 IDs) | `E:\temp\vw_mqb.dbc` (commaai/opendbc, 113 messages) + HUD project documentation |
 | MQB (VW Passat) | `E:\temp\logs_mqb\2026-10-29_MQB_Passat` (1,894,435 frames, 153 IDs) | same |
 
@@ -16,7 +16,7 @@ Analysis date: 2026-11-23.
 
 ## 1. Lane Marking Type from Camera (Solid / Dashed)
 
-### Conclusion: the signal does not exist on either platform
+### Lane marking type was not found in the checked matrices or logs
 
 ### 1.1. MLB-Evo (I-CAN K-Matrix)
 
@@ -137,32 +137,27 @@ signals and the gateway relays zeros. On the MQB cars the source exists — valu
 
 ## 3. ACC: Distance to the Vehicle Ahead
 
-### 3.1. MLB-Evo (A4) — distance EXISTS, in meters
+### 3.1. MLB-Evo (A4) — ACC display status and distance-warning fields
 
-**`ACC_14` (0x2A8)** — the "distance warning" (Abstandswarner) frame:
+**`ACC_14` (`0x2A8`)** in ICAN 8.21.01 has the following fields:
 
-```
-BO_ 680 ACC_14: 8 Gateway
- SG_ ACC_Status_Anzeige             : 16|3     (0=off, 1=passive/init, 2=active ...)
- SG_ ACC_Geschw_Zielfahrzeug        : 22|10 (0.32) [km/h]  ← target vehicle speed
- SG_ ACC_Zeitluecke_Abstandswarner  : 48|6  (0.1) [s]      ← time gap to target
- SG_ ACC_Abstand_Abstandswarner     : 54|9  (1)   [m]      ← DISTANCE IN METERS (511 = no target)
-```
+| Signal | Bits | Interpretation |
+|---|---|---|
+| `ACC_Status_Anzeige` | `16\|3` | 0 off, 1 initializing, 2 passive/standby, 3 regulating, 4 overridden, 5 switching off, 6 reversibly off, 7 irreversibly off |
+| `ACC_Geschw_Zielfahrzeug` | `22\|10` | ×0.32 km/h. The DBC comment assigns the target-speed display to Porsche E2 and Bentley BY636. Treat Audi log values as raw observations. |
+| `ACC_Zeitluecke_Abstandswarner` | `48\|6` | ×0.1 s. The DBC describes the displayed current time gap. Raw 61 = free road, 62 = undefined, 63 = blank. |
+| `ACC_Abstand_Abstandswarner` | `54\|9` | ×1 in the unit selected by bit 63. Raw 509 = free road, 510 = undefined, 511 = blank. |
+| `ACC_Einheit_Abstandswarner` | `63\|1` | 0 metres, 1 yards |
 
-Log facts (all dates):
+The archived A4 samples below have status 2 (standby). The distance and time columns show their decoded display values.
 
-- `ACC_Status_Anzeige`: mostly 1/2; live data when =2.
-- Examples while actively following:
+| Frame (hex) | Distance | Time gap | Raw target speed |
+|---|---|---|---|
+| `00 00 02 41 00 00 CA 09` | 39 m | 1.0 s | 260 |
+| `00 00 42 41 00 00 4A 0A` | 41 m | 1.0 s | 261 |
+| `00 00 C2 39 00 00 4A 0A` | 41 m | 1.0 s | 231 |
 
-  | Frame (hex) | Abstand | Zeitluecke | Target V |
-  |---|---|---|---|
-  | `00 00 02 41 00 00 CA 09` | 39 m | 1.0 s | 83.2 km/h |
-  | `00 00 42 41 00 00 4A 0A` | 40 m | 1.0 s | 83.2 km/h |
-  | `00 00 C2 39 00 00 4A 0A` | 41 m | 1.0 s | ~74 km/h |
-
-  (39–42 m at ~83 km/h ≈ 1.6–1.8 s — consistent with real following;
-  the Zeitluecke in the frame is the warning threshold, not the actual gap.)
-- When no target: `Abstand = 511`, `Zeitluecke = 63` (invalid).
+HUD 1.3.0 reads only the display status from `ACC_14`. Its lead-car icon uses `ACC_Relevantes_Objekt_02` from `ACC_12`.
 
 **`ACC_12` (0x2A6)** — the main ACC frame:
 
@@ -257,7 +252,7 @@ Log facts (info-level toggling is visible on all three cars):
 | Boost bar/% | ❌ zeros (no source) | ✅ 0x107 | ✅ 0x107 |
 | ACC set speed | ✅ 0x2A6 | ✅ 0x30C | ✅ 0x30C |
 | ACC status | ✅ 0x2A8 (16\|3) | ✅ 0x30C (61\|3) | ✅ 0x30C (61\|3) |
-| ACC distance in meters | ✅ 0x2A8 (54\|9) + time (48\|6) + target V (22\|10) | ❌ 0x324 zeroed | ❌ 0x324 zeroed |
+| ACC distance (metres or yards per bit 63) | ✅ 0x2A8 (54\|9) + time (48\|6) | ❌ 0x324 zeroed | ❌ 0x324 zeroed |
 | ACC distance index | ✅ 0x2A6 (22\|10) | ✅ 0x30C (24\|10) | ✅ 0x30C (24\|10) |
 | Side Assist | flags 0x30F | flags 0x30F | flags 0x30F |
 | SWA distance | ❌ | ❌ | ❌ |
@@ -524,3 +519,44 @@ logged raw for now to calibrate `vze_table.h`.
 On MQB the HUD can show acceleration (G-meter, eco-driving "tree").
 On the A4 — only a speed derivative (~0.1–0.2 s lag) or brake pressure
 as a braking indicator.
+
+## 8. HUD 1.3.0 cross-reference with ICAN 8.21.01
+
+The MLB-Evo fields were checked against `MLBevo_Gen2_MLBevo_ICAN_KMatrix_V8.21.01F_20210129_EICR.dbc`. The table lists fields extracted by the HUD 1.3.0 decoders. In `start bit|length`, bit 0 is the least significant bit of the first byte. All listed fields are unsigned Intel signals (`@1+`). Frames in the first table use 8-byte payloads and 11-bit IDs.
+
+| ID | DBC message | Signals | Purpose |
+|---|---|---|---|
+| `0x30B` | `Kombi_01` | `KBI_V_Digital` `24\|9` | Cluster speed |
+| `0x2A6` | `ACC_12` | `ACC_Tempolimit` `0\|5`, `ACA_Querfuehrung` `7\|2`, `ACC_Wunschgeschw_02` `12\|10` (×0.32), `ACC_Gesetzte_Zeitluecke` `37\|3`, `ACC_Relevantes_Objekt_02` `45\|2` | ACC set speed, selected gap and lead car |
+| `0x2A8` | `ACC_14` | `ACC_Status_Anzeige` `16\|3` | ACC display status |
+| `0x2A9` | `ACC_15` | `AWV_Warnung` `16\|3` | Pre sense warning |
+| `0x30F` | `SWA_01` | `SWA_Infostufe_SWA_li` `26\|1`, `SWA_Warnung_SWA_li` `27\|1`, `SWA_Infostufe_SWA_re` `42\|1`, `SWA_Warnung_SWA_re` `43\|1` | Side Assist info and warning levels |
+| `0x181` | `VZE_01` | `VZE_Hinweistext` `2\|3`, `VZE_Verkehrszeichen_Einheit` `8\|1`, `VZE_Verkehrszeichen_1` `11\|8`, `VZE_Verkehrszeichen_2` `19\|8`, `VZE_Verkehrszeichen_3` `27\|8`, `VZE_Warnung_Verkehrszeichen_1` `35\|1`, `VZE_Anzeigeunterdrueck_Zeichen_1` `50\|1`, `VZE_Anzeigeunterdrueck_Zeichen_2` `10\|1`, `VZE_Anzeigeunterdrueck_Zeichen_3` `9\|1` | Traffic signs and display flags |
+| `0x462` | `PSD_04` | `PSD_Segment_ID` `0\|6`, `PSD_Vorgaenger_Segment_ID` `6\|6`, `PSD_Segmentlaenge` `12\|7` (×2), `PSD_Strassenkategorie` `19\|3`, `PSD_ADAS_Qualitaet` `37\|1`, `PSD_Bebauung` `43\|1` | Route segments |
+| `0x463` | `PSD_05` | `PSD_Pos_Segment_ID` `0\|6`, `PSD_Pos_Segmentlaenge` `6\|7` (×2), `PSD_Pos_Fehler_Laengsrichtung` `19\|3` | Position on the route |
+| `0x464` | `PSD_06` | `PSD_06_Mux` (M) `0\|3`, `PSD_Sys_Laendercode` (m0) `9\|8`, `PSD_Sys_Zielfuehrung` (m0) `26\|1`, `PSD_Sys_Quali_verfuegbar` (m0) `38\|1`, `PSD_Sys_Quali_Tempolimits` (m0) `57\|3`, `PSD_Sys_Mapmatchingguete` (m0) `21\|2`, `PSD_Sys_Geometrieguete` (m0) `19\|2`, `PSD_Ges_Segment_ID` (m2) `3\|6`, `PSD_Ges_Offset` (m2) `9\|7` (×2), `PSD_Ges_Geschwindigkeit` (m2) `16\|5`, `PSD_Ges_Typ` (m2) `21\|2`, `PSD_Ges_Gesetzlich_Kategorie` (m2) `56\|3`, `PSD_Ges_Ueberholverbot` (m2) `49\|2`, `PSD_Ges_Verkehrszeichen_Quelle` (m2) `61\|2` | System data (mux 0) and speed limits (mux 2). The decoder also checks applicability conditions in mux 2. |
+| `0x486` | `NavPos_01` | `NP_LatDegree` `0\|27` (×1e-06), `NP_LongDegree` `27\|28` (×1e-06), `NP_LatDirection` `55\|1`, `NP_LongDirection` `56\|1`, `NP_Sat` `57\|5`, `NP_Fix` `62\|2` | GNSS position. Direction bit 1 means south or west. |
+| `0x484` | `NavData_01` | `ND_HDOP` `20\|10` (×0.025), `ND_Heading` `50\|12` (×0.1) | GNSS accuracy and heading. DBC raw codes 4094/4095 mean init/error. HUD accepts headings below 360°. |
+| `0x366` | `Blinkmodi_02` | `BM_Warnblinken` `20\|1`, `Blinken_li_Kombi_Takt` `27\|1`, `Blinken_re_Kombi_Takt` `28\|1` | Hazards and cluster indicator pulses |
+| `0x583` | `ZV_02` | `ZV_FT_offen` `24\|1`, `ZV_BT_offen` `25\|1`, `ZV_HFS_offen` `26\|1`, `ZV_HBFS_offen` `27\|1`, `ZV_HD_offen` `28\|1` | Driver-side and passenger-side doors, then tailgate (1 = open) |
+| `0x65A` | `BCM_01` | `BCM1_MH_Schalter` `31\|1` | Hood switch |
+| `0x5F0` | `Dimmung_01` | `DI_KL_58xd` `0\|8`, `DI_KL_58xs` `8\|7`, `DI_Display_Nachtdesign` `15\|1` | Illumination and night mode |
+| `0x5A0` | `RLS_01` | `LS_Helligkeit_IR` `0\|8` (×400), `LS_Helligkeit_FW` `8\|10` (×6), `RS_Regenmenge` `24\|4` (×10), `RLS_Vorfeldhelligkeit_Boost` `35\|4` | Light/rain sensor. HUD brightness calibration uses raw readings. |
+| `0x64F` | `BCM1_04` | `BCM1_Stellgroesse_Kl_58s` `25\|7` | Dimmer wheel. HUD accepts 1–100%. |
+| `0x6B2` | `Diagnose_01` | `UH_Jahr` `28\|7` (×1 +2000), `UH_Monat` `35\|4`, `UH_Tag` `39\|5`, `UH_Stunde` `44\|5`, `UH_Minute` `49\|6`, `UH_Sekunde` `55\|6` | Local vehicle clock |
+
+For `ACC_Relevantes_Objekt_02`, 1 means a detected target, 2 a warning, 0 no display and 3 passive. The HUD uses a red lead car for code 2. For `AWV_Warnung`, the DBC defines 0 as no display, 1 as latent advance warning, 2 as advance warning, 3 as acute warning, 4 as intervention, 5 as a takeover request and 6/7 as cross-traffic information. HUD 1.3.0 displays Pre sense for codes 2–6. The layout was checked against the DBC. Vehicle behaviour still needs verification.
+
+For `KBI_V_Digital`, the DBC assigns the unit through `KBI_MFA_v_Einheit_01` (`17|1`, 0 km/h, 1 mph). HUD 1.3.0 reads the value as km/h and applies its own display unit setting.
+
+### Frames outside ICAN 8.21.01
+
+| ID | Source and HUD decoding |
+|---|---|
+| `0x397` | Lane Assist. Layout from opendbc and vehicle logs. The HUD reads right and left line states at `36\|2` and `38\|2`, warnings at `56\|1`/`57\|1` and yellow/green indication at `61\|1`/`62\|1`. |
+| `0x31E` | Limiter identified in vehicle logs. HUD uses `12\|10` ×0.32 km/h, with raw codes 1022 (off) and 1023 (on without set speed). |
+| `0x30C` | MQB ACC_02. The MQB decoder reads set speed `12\|10` ×0.32 km/h and status `61\|3`. The current decoder also reads gap `37\|3` and lead-car state `45\|2` based on log observations. |
+
+### BAP navigation
+
+The DBC confirms the 29-bit IDs `0x17333210` (`BAP_Navigation_FSG_01`) and `0x17333211` (`BAP_Navigation_FSG_02`), 8-byte length and `0|8` headers. The HUD decoder defines the Navigation_SD payload layout. In `ManeuverDescriptor` (operation `0x17`), a first maneuver byte of `0x06` selects OffRoad. The second byte (`Direction`) controls the bend. `0x00` is straight, `0x40` left and `0xC0` right.

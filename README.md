@@ -259,21 +259,23 @@ Mobile cameras / tripods are not in the Datakam base and are not supported (they
 
 ## CAN frames
 
-The table describes vehicle CAN frames. The HUD decoder uses the same signals over direct CAN and BLE.
+The table describes vehicle CAN frames. The HUD decoder uses the same signals over direct CAN and BLE. [ICAN 8.21.01 cross-reference](docs/CAN_signals_MLB_vs_MQB_LDW_Motor_ACC_SWA_EN.md).
 
-| ID | Purpose |
-|---|---|
-| `0x30B` | Vehicle speed |
-| `0x2A6`, `0x2A8` (MLB-Evo), `0x30C` (MQB) | ACC state, set speed and lead vehicle |
-| `0x31E` | Speed limiter |
-| `0x397`, `0x30F` | Lane Assist and Side Assist |
-| `0x2A9` (MLB-Evo) | Pre sense |
-| `0x181`, `0x462–0x464` | VZE signs and PSD speed limits |
-| `0x486`, `0x484` | GNSS position and heading for the camera database |
-| `0x366`, `0x583`, `0x65A` | Indicators, doors, tailgate and hood |
-| `0x5F0`, `0x5A0`, `0x64F` (last one for MLB-Evo) | Brightness, ambient light and dimmer |
-| `0x6B2` | Vehicle clock for logs |
-| `0x17333210/11` (29-bit) | BAP Navigation_SD |
+| ID | Message | Purpose |
+|---|---|---|
+| `0x30B` | `Kombi_01` | Cluster speed |
+| `0x2A6`, `0x2A8` | `ACC_12`, `ACC_14` | MLB-Evo ACC set speed, lead vehicle and display status |
+| `0x30C` | MQB `ACC_02` | MQB ACC |
+| `0x31E` | — | Speed limiter, identified in logs |
+| `0x397` | `LDW_02` (opendbc) | Lane Assist |
+| `0x30F` | `SWA_01` | Side Assist |
+| `0x2A9` | `ACC_15` | Pre sense (MLB-Evo) |
+| `0x181`, `0x462–0x464` | `VZE_01`, `PSD_04–PSD_06` | Traffic signs and speed limits |
+| `0x486`, `0x484` | `NavPos_01`, `NavData_01` | GNSS position and heading |
+| `0x366`, `0x583`, `0x65A` | `Blinkmodi_02`, `ZV_02`, `BCM_01` | Indicators, doors, tailgate and hood |
+| `0x5F0`, `0x5A0`, `0x64F` | `Dimmung_01`, `RLS_01`, `BCM1_04` | Illumination, light sensor and dimmer (last ID for MLB-Evo) |
+| `0x6B2` | `Diagnose_01` | Vehicle clock |
+| `0x17333210`, `0x17333211` | `BAP_Navigation_FSG_01`, `BAP_Navigation_FSG_02` | BAP Navigation_SD (29-bit IDs) |
 
 BAP Navigation_SD (LSG `0x32`) uses `0x11` for route guidance, `0x12` for distance to the maneuver, `0x14` for the next street, `0x17` for maneuver geometry and side streets, and `0x18` and `0x3D` for Lane Guidance and Lane Guidance V2 as decoded by HUD P4.
 
