@@ -10,11 +10,11 @@ The HUD receives vehicle data **directly over CAN through its own transceiver** 
 
 In 1.3.0, BAP `0x06 OffRoad` is shown as a dirt track with two wheel ruts. Its curve follows `Direction` while the near end stays centered in the navigation area. The HUD shows the distance when navigation provides it. Both layouts support the dirt track. [Simulator frames](preview/hud-1.3.0-offroad.png).
 
-In 1.2.0 the A4 Avant is white with red position lights while ACC is regulating, and dark gray in standby. The target car is white at normal distance and red during a distance warning. Side Assist triangles, Lane Assist lines and the two radar arcs glow, and the lane color follows the Lane Assist state. The door warning shows the white wagon from above, with open doors, the hood and the tailgate highlighted in red. [Simulator frames](preview/hud-1.2.0-assist-and-doors.png).
+In 1.2.0 the A4 Avant is white with red position lights while ACC is regulating, and dark gray in standby. The target car is white at normal distance and red during a distance warning. Side Assist triangles, Lane Assist lines and the two radar arcs glow, and the lane color follows the Lane Assist state. The door warning shows the white wagon from above, with open doors, the hood and the tailgate highlighted in red. [Simulator frames](preview/hud-1.3.0-assist-and-doors.png).
 
 In 1.1.4, the standard layout uses subpixel coverage to smooth road edges, the white route arrow and lane markings. [Comparison with 1.1.3](preview/hud-1.1.4-antialiasing.png).
 
-In 1.1.3, the white arrow on a single road follows the road's curve and perspective and tapers smoothly to a narrow neck. The profile comes from HUD ESP32-P4 2.9.6 and is used in both layouts. [Simulator frames](preview/hud-1.1.3-direction-arrows.png).
+In 1.1.3, the white arrow on a single road follows the road's curve and perspective and tapers smoothly to a narrow neck. The profile comes from HUD ESP32-P4 2.9.6 and is used in both layouts. [Example from the current version](preview/hud-1.3.0-full-speed-turn.png).
 
 ### Standard mode
 
@@ -25,8 +25,6 @@ In 1.1.3, the white arrow on a single road follows the road's curve and perspect
 
 Version 1.1.2 increases the street font from 16 to 21 px and widens the speed digits by about 11% at the same height. The assist panel sits at the right edge. The Side Assist triangles sit 5 px lower, with their outer edges aligned to the outer edges of the Lane Assist lines at the bottom.
 
-![Standard HUD layout at 640×172 with the updated fonts and assist indicators](preview/hud-1.1.2-normal.png)
-
 ### Full-height speed mode
 
 Tap the display once at any speed to switch modes. Tap again to return to the standard layout. The selected layout is stored in NVS and restored at startup. In the Windows simulator, single-click the HUD display.
@@ -36,9 +34,55 @@ Tap the display once at any speed to switch modes. Tap again to return to the st
 - **Right:** ACC, Lane Assist, speed limiter and Side Assist fit within 135 px. At least 2 px separate the Side Assist triangles from the Lane Assist lines.
 - **Cameras:** the audio alert remains available when cameras and alerts are enabled in settings. The active camera limit continues to affect the red outline.
 
-![Full-height speed mode, right turn and 200 km/h with a red outline](preview/hud-1.1.0-full-speed-turn.png)
+## Simulator screenshots for 1.3.0
 
-![Full-height speed mode, route through a roundabout](preview/hud-1.1.0-full-speed-roundabout.png)
+### Standard mode and driver assistance
+
+Lane guidance, active ACC and green Lane Assist lines
+
+![Lane guidance, active ACC and green Lane Assist lines](preview/hud-1.3.0-normal.png)
+
+Distance warning with a red lead car and a yellow lane line
+
+![Distance warning with a red lead car and a yellow lane line](preview/hud-1.3.0-acc-distance-warning.png)
+
+ACC on standby with gray lane lines
+
+![ACC on standby with gray lane lines](preview/hud-1.3.0-acc-standby.png)
+
+### Full-height speed mode
+
+Right turn and overspeed outline at 200 km/h
+
+![Right turn and overspeed outline at 200 km/h](preview/hud-1.3.0-full-speed-turn.png)
+
+Route through a roundabout
+
+![Route through a roundabout](preview/hud-1.3.0-full-speed-roundabout.png)
+
+### OffRoad
+
+Straight dirt track
+
+![Straight dirt track](preview/hud-1.3.0-offroad-straight.png)
+
+Dirt track bending left
+
+![Dirt track bending left](preview/hud-1.3.0-offroad-left.png)
+
+Dirt track bending right
+
+![Dirt track bending right](preview/hud-1.3.0-offroad-right.png)
+
+### Open body panels
+
+Open front door and hood
+
+![Open front door and hood](preview/hud-1.3.0-door-and-hood.png)
+
+Open tailgate
+
+![Open tailgate](preview/hud-1.3.0-tailgate.png)
 
 ## Settings menu
 
