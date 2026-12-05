@@ -1,6 +1,6 @@
 # HUD_Waveshare_S3_ver2 — Windows simulator
 
-**Simulator version 1.3.0** · [Русская версия](README_ru.md)
+**Simulator version 1.3.1** · [Русская версия](README_ru.md)
 
 The program shows the 640×172 HUD screen on a computer and plays recorded sniffer logs (`can_log_NNNN.txt`) into it.
 The screen is drawn by **the same code as in the firmware**: `hud_mockup.c`, `can_decode.c` (for MLB-Evo and for MQB),
@@ -49,6 +49,7 @@ platform and A4 logs with MLB-Evo: the platform cannot be detected from the log 
 
 - **Timeline**: click or drag to seek. The green bar is navigation guiding along a route (BAP `RG_Status` = 1), the orange marks
   are manoeuvre changes (BAP `ManeuverDescriptor`).
+- **Side Assist** in the HUD menu switches between triangles and the red edge gradient. The choice is saved in `hud_sim.ini`.
 - **Mouse on the HUD screen** is the touch: the menu buttons are pressed as on the board. The menu opens at any speed (in the car only
   when stopped): for this the screen is built through `sim_mockup.c` with `HUD_MENU_ONLY_STOPPED 0`; `hud_mockup.c` itself is unchanged.
 - **Status lines**: position in the file, the car clock from the log, the backlight the HUD would set, the speed, the navigation

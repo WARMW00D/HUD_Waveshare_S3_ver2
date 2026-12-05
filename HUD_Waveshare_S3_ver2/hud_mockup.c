@@ -410,6 +410,10 @@ LV_FONT_DECLARE(hud_font_mcdisc3);  /*   3 цифры                           
 #define FULL_ICON_Y  20
 
 static bool full_speed;
+static bool swa_gradient;
+
+void hud_set_swa_gradient(bool enabled) { swa_gradient = enabled; }
+bool hud_get_swa_gradient(void) { return swa_gradient; }
 
 void hud_set_full_speed(bool enabled)
 {
@@ -425,7 +429,10 @@ void hud_set_full_speed(bool enabled)
 #define MN_UNIT_SPEED  0x969696
 #define MN_UNIT_SMALL  0xc8c8c8
 
-static lv_obj_t *mn_box;
+#define SWA_GLOW_W 112
+#define SWA_GLOW_COLOR 0x7c2418
+
+static lv_obj_t *mn_box, *mn_swa_glow_l, *mn_swa_glow_r;
 static lv_obj_t *mn_arrow, *mn_street, *mn_dist_num, *mn_dist_unit, *mn_calc;
 static lv_obj_t *mn_spd, *mn_spd_unit, *mn_spd_ol[8];   /* mn_spd_ol — красная обводка цифр скорости при превышении */
 static lv_obj_t *mn_sign, *mn_sign_lbl, *mn_sign_end, *mn_sign_car_l, *mn_sign_car_r;
@@ -558,6 +565,22 @@ static lv_obj_t *mn_disc(lv_obj_t *parent, int d, int ring, int x, int y)
     return o;
 }
 
+/* Подложка создаётся перед дорогой, цифрами и ассистентами. */
+static lv_obj_t *mn_swa_glow(lv_obj_t *parent, bool right)
+{
+    lv_obj_t *glow = lv_obj_create(parent);
+    lv_obj_remove_style_all(glow);
+    lv_obj_set_size(glow, SWA_GLOW_W, 172);
+    lv_obj_set_pos(glow, right ? 640 - SWA_GLOW_W : 0, 0);
+    lv_obj_clear_flag(glow, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_style_bg_opa(glow, LV_OPA_COVER, 0);
+    lv_obj_set_style_bg_color(glow, right ? lv_color_black() : lv_color_hex(SWA_GLOW_COLOR), 0);
+    lv_obj_set_style_bg_grad_color(glow, right ? lv_color_hex(SWA_GLOW_COLOR) : lv_color_black(), 0);
+    lv_obj_set_style_bg_grad_dir(glow, LV_GRAD_DIR_HOR, 0);
+    lv_obj_add_flag(glow, LV_OBJ_FLAG_HIDDEN);
+    return glow;
+}
+
 static void mn_build(lv_obj_t *scr)
 {
     mn_box = lv_obj_create(scr);
@@ -565,6 +588,9 @@ static void mn_build(lv_obj_t *scr)
     lv_obj_set_size(mn_box, 640, 172);
     lv_obj_set_pos(mn_box, 0, 0);
     lv_obj_clear_flag(mn_box, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
+
+    mn_swa_glow_l = mn_swa_glow(mn_box, false);
+    mn_swa_glow_r = mn_swa_glow(mn_box, true);
 
     /* слева */
     mn_arrow = lv_img_create(mn_box);
@@ -722,9 +748,9 @@ static void mn_update(const HudData *d, uint32_t now, const MinCtx *c)
     {
         bool changed = false;
         lv_area_t arrow_bounds;
-        const lv_img_dsc_t *rendered = c->nav ? hud_nav_road(d, full_speed ? &arrow_bounds : NULL, &changed) : NULL;
+        const lv_img_dsc_t *rendered = c->nav ? hud_nav_road(d, full_speed ? &arrow_bounds : NULL, swa_gradient, &changed) : NULL;
         if (c->nav && !rendered && !full_speed)
-            rendered = hud_nav_compact_icon(c->ni, &changed);
+            rendered = hud_nav_compact_icon(c->ni, swa_gradient, &changed);
         const lv_img_dsc_t *src = rendered ? rendered : !full_speed && c->ni ? c->ni->img : NULL;
         bool show = c->nav && src;
         bool street = !full_speed && show && rendered && d->man_main != HUD_NAV_OFFROAD && d->nav_next_street[0];
@@ -903,10 +929,14 @@ static void mn_update(const HudData *d, uint32_t now, const MinCtx *c)
             }
             vis(mn_arcs, veh && c->arcs);
         }
-        bool tl = (c->swa_i | c->swa_w) & 1, tr = (c->swa_i | c->swa_w) & 2;
-        if (c->swa_w) { bool ph = (now % 400) < 200; tl = tl && ph; tr = tr && ph; }
-        vis(mn_swa_l, tl);
-        vis(mn_swa_r, tr);
+        uint8_t sides = c->swa_i | c->swa_w;
+        bool flash_on = (now % 400) < 200;
+        uint8_t glow_sides = flash_on ? sides : c->swa_i & ~c->swa_w;
+        uint8_t triangle_sides = flash_on || !c->swa_w ? sides : 0;
+        vis(mn_swa_glow_l, swa_gradient && (glow_sides & 1));
+        vis(mn_swa_glow_r, swa_gradient && (glow_sides & 2));
+        vis(mn_swa_l, !swa_gradient && (triangle_sides & 1));
+        vis(mn_swa_r, !swa_gradient && (triangle_sides & 2));
 
         /* заданная скорость ACC / лимитера под иконкой */
         bool lim_num = c->lim_on && c->lim_set;
@@ -1362,7 +1392,7 @@ static lv_obj_t *sprite_img(lv_obj_t *parent, const lv_img_dsc_t *src, int x, in
 
 /* кнопки: основной экран (B_SND..B_MORE) и дополнительное меню «Ещё» (B_LANG_RU..B_BACK) */
 enum { B_LANG_RU, B_LANG_EN, B_UNIT_KM, B_UNIT_MI, B_LDR, B_BACK,
-       B_SND, B_TOL, B_VZE, B_PSD, B_CAM, B_CBEEP, B_MORE, B_COUNT };
+       B_SND, B_TOL, B_VZE, B_PSD, B_CAM, B_CBEEP, B_SWA, B_MORE, B_COUNT };
 enum { G_LANG, G_UNIT, G_LDR, G_VERSION, G_COUNT };           /* заголовки колонок доп. меню */
 static lv_obj_t *menu_box, *menu_pg[2], *menu_title[G_COUNT], *menu_btn[B_COUNT], *menu_btn_lbl[B_COUNT];
 static uint32_t  menu_last_touch;
@@ -1412,6 +1442,8 @@ static void menu_refresh(void)
     lv_label_set_text(menu_btn_lbl[B_PSD], en ? "Speed limit\non the road" : "Ограничение\nна дороге");
     lv_label_set_text(menu_btn_lbl[B_CAM],   en ? "Cameras" : "Камеры");
     lv_label_set_text(menu_btn_lbl[B_CBEEP], en ? "Camera\nalert" : "Сигнал\nкамер");
+    lv_label_set_text(menu_btn_lbl[B_SWA], swa_gradient ? (en ? "Side Assist\nGradient" : "Side Assist\nГрадиент")
+                                                       : (en ? "Side Assist\nTriangles" : "Side Assist\nТреугольники"));
     lv_label_set_text(menu_btn_lbl[B_MORE], en ? "More >" : "Ещё >");
     menu_sel(B_SND, false);  menu_sel(B_TOL, false);  menu_sel(B_MORE, false);
     menu_sw(B_VZE, g_vze);   menu_sw(B_PSD, g_psd);
@@ -1429,7 +1461,7 @@ static void menu_refresh(void)
     menu_sel(B_BACK, false);
     menu_sel(B_LDR, hud_light_enabled());
     {   /* кнопки-действия и кнопки со значением: текст всегда белый (серым показывается только неактивный вариант) */
-        static const int act[] = { B_SND, B_TOL, B_MORE, B_LDR, B_BACK };
+        static const int act[] = { B_SND, B_TOL, B_SWA, B_MORE, B_LDR, B_BACK };
         for (unsigned i = 0; i < sizeof act / sizeof act[0]; i++)
             lv_obj_set_style_text_color(menu_btn_lbl[act[i]], lv_color_white(), 0);
     }
@@ -1602,6 +1634,7 @@ static void menu_btn_cb(lv_event_t *e)
     case B_PSD:     hud_set_psd(!g_psd); break;
     case B_CAM:     hud_set_cams(!g_cams_on); break;
     case B_CBEEP:   hud_set_cam_beep(!g_cam_beep); break;
+    case B_SWA:     hud_set_swa_gradient(!swa_gradient); break;
     case B_SND:     menu_last_touch = hud_now_ms(); ov_open(0); return;
     case B_TOL:     menu_last_touch = hud_now_ms(); ov_open(1); return;
     case B_LDR:     menu_last_touch = hud_now_ms(); cal_open(); return;
@@ -1843,7 +1876,8 @@ static void build_menu(lv_obj_t *scr)
         MKB(B_VZE,   0, x[2], y1, w1[2], h);  MKB(B_PSD,  0, x[3], y1, w1[3], h);
         MKB(B_CAM,   0, x[0], y2, w1[0], h);
         MKB(B_CBEEP, 0, x[1], y2, w1[1], h);
-        MKB(B_MORE,  0, x[2], y2, 335, h);
+        MKB(B_SWA,   0, x[2], y2, 207, h);
+        MKB(B_MORE,  0, 512,  y2, 125, h);
 #if !HUD_CAMS
         lv_obj_add_flag(menu_btn[B_CAM], LV_OBJ_FLAG_HIDDEN);          /* камеры не скомпилированы */
         lv_obj_add_flag(menu_btn[B_CBEEP], LV_OBJ_FLAG_HIDDEN);

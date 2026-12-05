@@ -1,6 +1,6 @@
 # HUD_Waveshare_S3_ver2
 
-Firmware **1.3.0** for the Waveshare ESP32-S3-Touch-LCD-3.49 V2. The default platform is the Audi A4 B9 (MLB-Evo, I-CAN). For MQB (Comfort CAN), select `HUD_PLATFORM_MQB` in `hud_config.h`.
+Firmware **1.3.1** for the Waveshare ESP32-S3-Touch-LCD-3.49 V2. The default platform is the Audi A4 B9 (MLB-Evo, I-CAN). For MQB (Comfort CAN), select `HUD_PLATFORM_MQB` in `hud_config.h`.
 
 [Русская версия](README_ru.md)
 
@@ -83,6 +83,12 @@ Open front door and hood
 Open tailgate
 
 ![Open tailgate](preview/hud-1.3.0-tailgate.png)
+
+### Side Assist edge glow
+
+In HUD settings, tap **Side Assist** to switch between **Triangles** and **Gradient**. The red glow sits behind the HUD graphics on the side where a vehicle is detected and fades toward the centre. The corresponding edge flashes during a warning. The HUD remembers the selection and defaults to triangles.
+
+![Left edge, right edge, and both edges in full-height speed mode](preview/hud-1.3.1-side-assist.png)
 
 ## Settings menu
 

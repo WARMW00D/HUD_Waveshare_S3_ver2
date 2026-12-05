@@ -201,6 +201,7 @@ void hud_settings_save_display_mode(bool full_speed)
 void hud_settings_load(void)
 {
     hud_set_full_speed(sim_plat_cfg_get("fullspeed", 0) != 0);
+    hud_set_swa_gradient(sim_plat_cfg_get("swa_grad", 0) != 0);
     hud_set_lang((uint8_t)sim_plat_cfg_get("lang", HUD_LANG));
     hud_set_units((uint8_t)sim_plat_cfg_get("units", HUD_UNITS));
     hud_set_psd(sim_plat_cfg_get("psd", HUD_PSD_LIMITS) != 0);
@@ -220,6 +221,7 @@ void hud_settings_save(void)
     sim_plat_cfg_set("units", hud_get_units());
     sim_plat_cfg_set("psd", hud_get_psd());
     sim_plat_cfg_set("vze", hud_get_vze());
+    sim_plat_cfg_set("swa_grad", hud_get_swa_gradient());
     sim_plat_cfg_set("cams", hud_get_cams());
     sim_plat_cfg_set("cbeep", hud_get_cam_beep());
     sim_plat_cfg_set("vol", hud_sound_get_volume());

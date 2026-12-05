@@ -38,8 +38,8 @@ int WINAPI GdipDisposeImage(void *image);
 #define GP_PIXFMT_32RGB 0x00022009
 static const CLSID CLSID_PNG_ENC = { 0x557CF406, 0x1A04, 0x11D3, { 0x9A, 0x73, 0x00, 0x00, 0xF8, 0x1E, 0xF3, 0x2E } };
 
-#define SIM_VERSION "1.3.0"
-#define SIM_VERSION_W L"1.3.0"                       /* версия эмулятора (не путать с версией прошивки) */
+#define SIM_VERSION "1.3.1"
+#define SIM_VERSION_W L"1.3.1"                       /* версия эмулятора (не путать с версией прошивки) */
 static int g_lang;                                  /* 0 — русский, 1 — English (hud_sim.ini [sim] lang) */
 #define T(ru, en) (g_lang ? (en) : (ru))
 

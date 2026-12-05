@@ -31,6 +31,8 @@ uint8_t hud_get_overspeed_tol(void);
 
 /* hud_settings.cpp: загрузка/сохранение настроек во флеше (NVS) */
 void hud_set_full_speed(bool enabled);
+void hud_set_swa_gradient(bool enabled);
+bool hud_get_swa_gradient(void);
 void hud_settings_load(void);
 void hud_settings_save(void);
 void hud_settings_save_display_mode(bool full_speed);

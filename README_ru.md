@@ -1,6 +1,6 @@
 # HUD_Waveshare_S3_ver2
 
-Прошивка **1.3.0** для Waveshare ESP32-S3-Touch-LCD-3.49 V2. Основная платформа — Audi A4 B9 (MLB-Evo, I-CAN). Для MQB (Comfort CAN) выберите `HUD_PLATFORM_MQB` в `hud_config.h`.
+Прошивка **1.3.1** для Waveshare ESP32-S3-Touch-LCD-3.49 V2. Основная платформа — Audi A4 B9 (MLB-Evo, I-CAN). Для MQB (Comfort CAN) выберите `HUD_PLATFORM_MQB` в `hud_config.h`.
 
 [English version](README.md)
 
@@ -81,6 +81,12 @@ ACC в ожидании, серые линии Lane Assist
 Открыт багажник
 
 ![Открыт багажник](preview/hud-1.3.0-tailgate.png)
+
+### Подсветка Side Assist
+
+В настройках HUD нажмите **Side Assist**, чтобы выбрать **Треугольники** или **Градиент**. Красная подсветка появляется за элементами HUD у края со стороны обнаруженной машины и плавно затухает к центру. При предупреждении мигает соответствующий край. Настройка сохраняется, треугольники выбраны по умолчанию.
+
+![Подсветка слева, справа и с обеих сторон в режиме крупной скорости](preview/hud-1.3.1-side-assist.png)
 
 ## Меню
 

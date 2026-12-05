@@ -26,7 +26,8 @@ typedef struct {
 } RoadBuffer;
 
 static RoadBuffer *buffer;
-static lv_img_dsc_t image;
+static lv_img_dsc_t image, transparent_image;
+static bool last_transparent;
 static const NavImg *last_icon;
 static bool last_arrow_only;
 static lv_area_t last_arrow_bounds;
@@ -831,7 +832,25 @@ static bool prepare_buffer(void)
     image.header.h = ROAD_H;
     image.data_size = sizeof buffer->pixels;
     image.data = (const uint8_t *)buffer->pixels;
+    transparent_image = image;
+    transparent_image.header.cf = LV_IMG_CF_TRUE_COLOR_CHROMA_KEYED;
     return true;
+}
+
+static const lv_img_dsc_t *road_image(bool transparent)
+{
+    return transparent ? &transparent_image : &image;
+}
+
+/* Чёрный фон дорожного растра пропускает подложку Side Assist. */
+static void finish_road(bool transparent)
+{
+    if (transparent) {
+        lv_color_t key = LV_COLOR_CHROMA_KEY;
+        for (size_t i = 0; i < ROAD_W * ROAD_H; ++i)
+            if (buffer->pixels[i].full == 0) buffer->pixels[i] = key;
+    }
+    last_transparent = transparent;
 }
 
 static void uturn_arrow(bool right)
@@ -871,7 +890,7 @@ static void arrival_flag(void)
     }
 }
 
-const lv_img_dsc_t *hud_nav_road(const HudData *d, lv_area_t *arrow_bounds, bool *changed)
+const lv_img_dsc_t *hud_nav_road(const HudData *d, lv_area_t *arrow_bounds, bool transparent, bool *changed)
 {
     *changed = false;
     bool arrow_only = arrow_bounds != NULL;
@@ -919,11 +938,11 @@ const lv_img_dsc_t *hud_nav_road(const HudData *d, lv_area_t *arrow_bounds, bool
     size_t bytes = count * sizeof d->nav_lanes[0];
     unsigned side_count = circle && !arrow_only ? d->man_side_n : 0;
     if (side_count > sizeof d->man_side) side_count = sizeof d->man_side;
-    if (!last_icon && last_arrow_only == arrow_only && last.main == d->man_main && last.course == course && last.count == count &&
+    if (!last_icon && last_transparent == transparent && last_arrow_only == arrow_only && last.main == d->man_main && last.course == course && last.count == count &&
         last.side_count == side_count && !memcmp(last.sides, d->man_side, side_count) &&
         !memcmp(last.lanes, d->nav_lanes, bytes)) {
         if (arrow_bounds) *arrow_bounds = last_arrow_bounds;
-        return &image;
+        return road_image(transparent);
     }
 
     memset(buffer, 0, sizeof *buffer);
@@ -989,17 +1008,18 @@ const lv_img_dsc_t *hud_nav_road(const HudData *d, lv_area_t *arrow_bounds, bool
     last.side_count = side_count;
     memcpy(last.sides, d->man_side, side_count);
     memcpy(last.lanes, d->nav_lanes, bytes);
+    finish_road(transparent);
     *changed = true;
-    return &image;
+    return road_image(transparent);
 }
 
 /* LVGL 8 не масштабирует индексированные изображения. Уменьшаем штатный
    символ в тот же RGB565-буфер, чтобы под заголовком помещались круг и разворот. */
-const lv_img_dsc_t *hud_nav_compact_icon(const NavImg *icon, bool *changed)
+const lv_img_dsc_t *hud_nav_compact_icon(const NavImg *icon, bool transparent, bool *changed)
 {
     *changed = false;
     if (!icon || icon->img->header.cf != LV_IMG_CF_INDEXED_4BIT || !prepare_buffer()) return NULL;
-    if (last_icon == icon) return &image;
+    if (last_icon == icon && last_transparent == transparent) return road_image(transparent);
 
     const lv_img_dsc_t *src = icon->img;
     lv_color_t palette[16];
@@ -1023,6 +1043,7 @@ const lv_img_dsc_t *hud_nav_compact_icon(const NavImg *icon, bool *changed)
         }
     }
     last_icon = icon;
+    finish_road(transparent);
     *changed = true;
-    return &image;
+    return road_image(transparent);
 }

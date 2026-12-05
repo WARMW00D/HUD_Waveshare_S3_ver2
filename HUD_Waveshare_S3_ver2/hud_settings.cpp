@@ -22,9 +22,11 @@ void hud_settings_load(void)
         hud_sound_set_volume(HUD_SOUND_VOLUME); hud_set_overspeed_tol(HUD_OVERSPEED_TOL_KMH);
         hud_light_set_enabled(HUD_LDR_ON);
         hud_set_full_speed(false);
+        hud_set_swa_gradient(false);
         return;
     }
     hud_set_full_speed(p.getBool("fullspeed", false));
+    hud_set_swa_gradient(p.getBool("swa_grad", false));
     hud_set_lang(p.getUChar("lang", HUD_LANG));
     hud_set_units(p.getUChar("units", HUD_UNITS));
     hud_set_psd(p.getBool("psd", HUD_PSD_LIMITS));
@@ -51,6 +53,7 @@ void hud_settings_save(void)
     p.putUChar("units", hud_get_units());
     p.putBool("psd", hud_get_psd());
     p.putBool("vze", hud_get_vze());
+    p.putBool("swa_grad", hud_get_swa_gradient());
     p.putBool("cams", hud_get_cams());
     p.putBool("cbeep", hud_get_cam_beep());
     p.putUChar("vol", hud_sound_get_volume());
