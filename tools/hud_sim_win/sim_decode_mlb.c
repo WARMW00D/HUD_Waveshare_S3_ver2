@@ -12,5 +12,6 @@
 #define hud_data_take_speed_gap_max mlb_hud_data_take_speed_gap_max
 #define hud_data_debug_print        mlb_hud_data_debug_print
 #define hud_data_fake_doors         mlb_hud_data_fake_doors
+#define hud_data_reset_navigation   mlb_hud_data_reset_navigation
 #define can_decode_frame            mlb_can_decode_frame
 #include "can_decode.c"

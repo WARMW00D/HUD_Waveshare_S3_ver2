@@ -12,5 +12,6 @@
 #define hud_data_take_speed_gap_max mqb_hud_data_take_speed_gap_max
 #define hud_data_debug_print        mqb_hud_data_debug_print
 #define hud_data_fake_doors         mqb_hud_data_fake_doors
+#define hud_data_reset_navigation   mqb_hud_data_reset_navigation
 #define can_decode_frame            mqb_can_decode_frame
 #include "can_decode.c"

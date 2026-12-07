@@ -1,6 +1,6 @@
 # HUD_Waveshare_S3_ver2 — Windows simulator
 
-**Simulator version 1.3.1** · [Русская версия](README_ru.md)
+**Simulator version 1.4.4** · [Русская версия](README_ru.md)
 
 The program shows the 640×172 HUD screen on a computer and plays recorded sniffer logs (`can_log_NNNN.txt`) into it.
 The screen is drawn by **the same code as in the firmware**: `hud_mockup.c`, `can_decode.c` (for MLB-Evo and for MQB),
@@ -24,6 +24,8 @@ hud_sim.exe D:\logs\trip
 
 The files of a folder are listed on the left and played one after another. If the timestamps of the next file continue
 the previous one (the same trip), the HUD moves on to it without a break.
+
+Seeking restores BAP navigation from the start of the open log so a lane layout sent once remains available at later points.
 
 ## Platform: MLB-Evo / MQB
 

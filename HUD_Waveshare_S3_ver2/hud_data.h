@@ -145,6 +145,7 @@ typedef struct {
 uint32_t hud_now_ms(void);
 void hud_data_snapshot(HudData *out);
 void hud_data_set_link(bool up);
+void hud_data_reset_navigation(void);
 
 /* Дата и время машины (Diagnose_01, 0x6B2), продолженные по millis() между кадрами.
    false — часы ещё ни разу не приходили или недостоверны. */

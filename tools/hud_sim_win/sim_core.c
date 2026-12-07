@@ -41,6 +41,7 @@ uint32_t sim_lv_tick(void)        { return s_lv_tick; }
    которые зовут выбранный экземпляр. У каждого своё состояние; psd_speedlimit.c общий. */
 #define DECL(p) \
     uint32_t p##_hud_now_ms(void); void p##_hud_data_snapshot(HudData *out); void p##_hud_data_set_link(bool up); \
+    void p##_hud_data_reset_navigation(void); \
     bool p##_hud_clock_now(HudClock *c); void p##_hud_data_note_lost(void); uint32_t p##_hud_data_take_speed_gap_max(void); \
     void p##_hud_data_debug_print(void (*out)(const char *line)); void p##_hud_data_fake_doors(uint8_t mask); \
     void p##_can_decode_frame(uint32_t id, bool ext, const uint8_t *data, uint8_t dlc);
@@ -52,6 +53,12 @@ static int s_plat = SIM_PLATFORM_MLB_EVO;
 uint32_t hud_now_ms(void) { return (uint32_t)s_clock_ms; }
 void hud_data_snapshot(HudData *out) { if (MQB) mqb_hud_data_snapshot(out); else mlb_hud_data_snapshot(out); }
 void hud_data_set_link(bool up) { mlb_hud_data_set_link(up); mqb_hud_data_set_link(up); }
+static void sim_reset_navigation(void)
+{
+    mlb_hud_data_reset_navigation();
+    mqb_hud_data_reset_navigation();
+}
+
 bool hud_clock_now(HudClock *c) { return MQB ? mqb_hud_clock_now(c) : mlb_hud_clock_now(c); }
 void hud_data_note_lost(void) { if (MQB) mqb_hud_data_note_lost(); else mlb_hud_data_note_lost(); }
 uint32_t hud_data_take_speed_gap_max(void) { return MQB ? mqb_hud_data_take_speed_gap_max() : mlb_hud_data_take_speed_gap_max(); }
@@ -351,6 +358,7 @@ bool sim_load_log(const char *text, size_t len, bool cont)
     s_fr = fr; s_n = n; s_pos = 0;
     if (joined) s_map = map_join;
     else {
+        sim_reset_navigation();
         s_map = (int64_t)s_sim + SEEK_GAP_MS - (int64_t)fr[0].ts;
         s_sim = (double)(s_map + (int64_t)fr[0].ts);
     }
@@ -403,9 +411,14 @@ void sim_seek_ms(uint32_t pos_ms)
     uint32_t target = s_fr[0].ts + pos_ms;
     uint32_t from   = pos_ms > PREROLL_MS ? target - PREROLL_MS : s_fr[0].ts;
     uint32_t i0 = lower_bound(from), i1 = lower_bound(target);
-    /* прыжок времени HUD вперёд: всё старое устаревает по таймаутам; затем «разгон» — последние
-       30 с до точки подаются разом (навигация BAP приходит по изменению и раз в ~25 с) */
-    s_map = (int64_t)s_sim + SEEK_GAP_MS - (int64_t)from;
+    sim_reset_navigation();
+    /* Полосы могли прийти единожды задолго до точки. Восстанавливаем BAP
+       с начала файла, а остальные сигналы — из обычного окна перед точкой. */
+    s_map = (int64_t)s_sim + SEEK_GAP_MS - (int64_t)s_fr[0].ts;
+    for (uint32_t i = 0; i < i0; ++i) {
+        uint32_t id = s_fr[i].id;
+        if (id == (0x17333210u | 0x80000000u) || id == (0x17333211u | 0x80000000u)) feed(&s_fr[i]);
+    }
     for (uint32_t i = i0; i < i1; i++) feed(&s_fr[i]);
     s_pos = i1;
     s_sim = (double)(s_map + (int64_t)target);

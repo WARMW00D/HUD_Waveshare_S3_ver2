@@ -82,8 +82,8 @@ static const uint32_t s_timeout[S_COUNT] = {
 };
 
 static HudData      s_data;
-static uint32_t     s_nav_lanes_at;
-static uint32_t     s_last[S_COUNT];     /* 0 = никогда / сброшено */
+static uint32_t     s_last[S_COUNT];
+static uint32_t     s_nav_lanes_at;     /* 0 = никогда / сброшено */
 static portMUX_TYPE s_mux = portMUX_INITIALIZER_UNLOCKED;
 
 uint32_t hud_now_ms(void) { return (uint32_t)(esp_timer_get_time() / 1000); }
@@ -119,7 +119,6 @@ void hud_data_snapshot(HudData *out)
        разность уходит в 0xFFFFxxxx и поле на один тик гаснет. */
     uint32_t now = hud_now_ms();
     *out = s_data;
-    if (now - s_nav_lanes_at >= TO_NAV) out->nav_lane_count = 0;
     uint32_t v = 0;
     for (int i = 0; i < S_COUNT; i++)
         if (s_last[i] && (int32_t)(now - s_last[i]) < (int32_t)s_timeout[i]) v |= (1u << i);
@@ -268,6 +267,8 @@ bool hud_clock_now(HudClock *c)
 #define BAP_LANE_V1   0x18
 #define BAP_LANE_V2   0x3D
 #define BAP_LANE_TIMEOUT 1000
+/* В логе данные нового манёвра приходят за 40–160 мс до ManeuverDescriptor. */
+#define BAP_LANE_HANDOFF_MS 250
 
 typedef struct {
     bool     busy;
@@ -295,6 +296,19 @@ static void clear_route_lanes(void)
             if (bap_lane_header(s_bap[id][ch].hdr)) s_bap[id][ch].busy = false;
 }
 
+/* При перемотке старые поля и незавершённые BAP-сообщения относятся к другому месту лога. */
+void hud_data_reset_navigation(void)
+{
+    taskENTER_CRITICAL(&s_mux);
+    s_data.rg_active = 0;
+    s_data.man_raw_len = 0;
+    s_data.nav_next_street[0] = 0;
+    s_data.nav_lane_count = 0;
+    s_last[S_MAN] = s_last[S_MDIST] = s_last[S_DEST] = s_last[S_TTE] = 0;
+    memset(s_bap, 0, sizeof s_bap);
+    taskEXIT_CRITICAL(&s_mux);
+}
+
 static void add_lane_course(HudNavLane *lane, uint8_t course)
 {
     if (course == HUD_NAV_NO_COURSE || (lane->directions & (1u << course))) return;
@@ -309,10 +323,6 @@ static void bap_lane_message(uint16_t hdr, const uint8_t *p, uint16_t n)
     if ((opcode == 3 && n && p[0] == 0) || (opcode == 4 && n >= 2 && p[1] == 0)) {
         clear_route_lanes();
         return;
-    }
-    if (opcode == 3 && n && p[0] == 1 && s_data.nav_lane_count) {
-        uint32_t now = hud_now_ms();
-        if (now - s_nav_lanes_at < TO_NAV) s_nav_lanes_at = now;
     }
     if (opcode != 4 || n < 2 || p[1] != 1) return;
 
@@ -413,6 +423,7 @@ static void bap_message(uint16_t hdr, const uint8_t *p, uint16_t n)
             s_data.rg_active = p[0];
             if (p[0] != 1) {
                 clear_route_lanes();
+                s_data.man_raw_len = 0;
                 s_data.nav_next_street[0] = 0;
             }
             touch(S_MAN);
@@ -465,6 +476,10 @@ static void bap_message(uint16_t hdr, const uint8_t *p, uint16_t n)
         break;
     case 0x17: /* ManeuverDescriptor — только Maneuver_1 */
         if (n >= 2) {
+            bool changed = s_data.man_raw_len && (p[0] != s_data.man_main || p[1] != s_data.man_dir);
+            /* Новый массив полос может опередить описание манёвра. */
+            if (changed && (!s_data.nav_lane_count || hud_now_ms() - s_nav_lanes_at > BAP_LANE_HANDOFF_MS))
+                clear_route_lanes();
             if (p[0] == 0x09 || p[0] == 0x0A) {
                 clear_route_lanes();
                 s_data.nav_next_street[0] = 0;

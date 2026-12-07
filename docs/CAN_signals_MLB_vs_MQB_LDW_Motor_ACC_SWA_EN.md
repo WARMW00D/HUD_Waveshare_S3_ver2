@@ -560,3 +560,5 @@ For `KBI_V_Digital`, the DBC assigns the unit through `KBI_MFA_v_Einheit_01` (`1
 ### BAP navigation
 
 The DBC confirms the 29-bit IDs `0x17333210` (`BAP_Navigation_FSG_01`) and `0x17333211` (`BAP_Navigation_FSG_02`), 8-byte length and `0|8` headers. The HUD decoder defines the Navigation_SD payload layout. In `ManeuverDescriptor` (operation `0x17`), a first maneuver byte of `0x06` selects OffRoad. The second byte (`Direction`) controls the bend. `0x00` is straight, `0x40` left and `0xC0` right.
+
+HUD 1.4.0 keeps the same BAP decoding for OffRoad and draws it as a white arrow that bends with `Direction`.
