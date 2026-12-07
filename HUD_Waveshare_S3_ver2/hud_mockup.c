@@ -112,17 +112,12 @@ static void set_font(lv_obj_t *o, const lv_font_t *f)
 
 static void set_img_color(lv_obj_t *o, uint32_t hex)
 {
-    /* Для масок ALPHA_8BIT цвет картинки = img_recolor, НО LVGL 8 берёт его,
+    /* Для альфа-масок цвет картинки = img_recolor, НО LVGL 8 берёт его,
        только если img_recolor_opa > 0 (иначе маска рисуется чёрной).
        Поэтому у всех таких картинок recolor_opa = COVER. */
     lv_color_t c = lv_color_hex(hex);
     if (lv_obj_get_style_img_recolor(o, LV_PART_MAIN).full != c.full)
         lv_obj_set_style_img_recolor(o, c, 0);
-}
-
-static void set_img_source(lv_obj_t *o, const lv_img_dsc_t *src)
-{
-    if (lv_img_get_src(o) != src) lv_img_set_src(o, src);
 }
 
 enum { SIGN_HIDE, SIGN_LIMIT, SIGN_END, SIGN_RAW, SIGN_NOOVT };
@@ -380,12 +375,13 @@ void hud_set_full_speed(bool enabled)
     full_speed = enabled;
 }
 
-#define MN_LANE_GREY   0x777777
+#define MN_LANE_GREY   0xb0b4be
 #define MN_LANE_DARK   0x46464a
-#define MN_GREEN       0x51ff73
-#define MN_LANE_YELLOW 0xffd23c
+#define MN_GREEN       0x2ee64a
+#define MN_CAR_GREY 0x787878
+#define C_OBJ_WARN 0xe01414
 #define MN_YELLOW      0xffc400
-#define MN_SWA         0xff4040
+#define MN_SWA         0xe22020
 #define MN_UNIT_SPEED  0x969696
 #define MN_UNIT_SMALL  0xc8c8c8
 
@@ -393,7 +389,7 @@ void hud_set_full_speed(bool enabled)
 #define SWA_GLOW_COLOR 0x7c2418
 
 static lv_obj_t *mn_box, *mn_swa_glow_l, *mn_swa_glow_r;
-static lv_obj_t *mn_arrow, *mn_nav_lanes, *mn_street, *mn_dist_num, *mn_dist_unit, *mn_calc;
+static lv_obj_t *mn_arrow, *mn_nav_lanes, *mn_street, *mn_instruction, *mn_dist_num, *mn_dist_unit, *mn_calc;
 static lv_obj_t *mn_spd, *mn_spd_unit, *mn_spd_ol[8];   /* mn_spd_ol — красная обводка цифр скорости при превышении */
 static lv_obj_t *mn_sign, *mn_sign_lbl, *mn_sign_end, *mn_sign_car_l, *mn_sign_car_r;
 static lv_obj_t *mn_cam_sq, *mn_cam_disc, *mn_cam_lbl, *mn_cam_eye, *mn_cam_dist;
@@ -626,6 +622,11 @@ static void mn_build(lv_obj_t *scr)
     lv_obj_set_style_text_align(mn_street, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_set_width(mn_street, 192);
     lv_obj_set_pos(mn_street, MN_ARROW_X, 0);
+    mn_instruction = mn_label(mn_box, &hud_font_mstreet, 0xffffff);
+    lv_label_set_long_mode(mn_instruction, LV_LABEL_LONG_SCROLL_CIRCULAR);
+    lv_obj_set_style_text_align(mn_instruction, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_set_style_anim_speed(mn_instruction, 44, 0);
+    lv_obj_add_flag(mn_instruction, LV_OBJ_FLAG_HIDDEN);
     mn_dist_num  = mn_label(mn_box, &hud_font_mdist, 0xffffff);
     mn_dist_unit = mn_label(mn_box, &hud_font_munit20, MN_UNIT_SMALL);
     mn_calc      = mn_label(mn_box, &hud_font_mdist, C_GRAY);
@@ -690,14 +691,15 @@ static void mn_build(lv_obj_t *scr)
     lv_obj_clear_flag(mn_acc_box, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
     mn_lane_l = car_img(mn_acc_box, &img_m_lane_l, M_LANE_L_X, M_LANE_L_Y, MN_LANE_GREY);
     mn_lane_r = car_img(mn_acc_box, &img_m_lane_r, M_LANE_R_X, M_LANE_R_Y, MN_LANE_GREY);
-    mn_lead   = sprite_img(mn_acc_box, &img_m_lead, M_LEAD_X, M_LEAD_Y);
+    mn_lead   = car_img(mn_acc_box, &img_m_lead,   M_LEAD_X,   M_LEAD_Y,   MN_GREEN);
     mn_arcs   = car_img(mn_acc_box, &img_m_arcs,   M_ARCS_X,   M_ARCS_Y,   MN_GREEN);
-    mn_own    = sprite_img(mn_acc_box, &img_m_own_grey, M_OWN_X, M_OWN_Y);
+    mn_own    = car_img(mn_acc_box, &img_m_own,    M_OWN_X,    M_OWN_Y,    MN_GREEN);
     lv_obj_add_flag(mn_acc_box, LV_OBJ_FLAG_HIDDEN);
-    int swa_left = MN_RZ_CX - M_ACC_W / 2 - HUD_SWA_HALO_PAD;
-    mn_swa_l = mn_img(mn_box, &img_m_swa, swa_left, MN_SWA_Y - HUD_SWA_HALO_PAD, MN_SWA);
-    mn_swa_r = mn_img(mn_box, &img_m_swa, swa_left + M_ACC_W - M_SWA_W,
-                      MN_SWA_Y - HUD_SWA_HALO_PAD, MN_SWA);
+    int acc_left = MN_RZ_CX - M_ACC_W / 2;
+    mn_swa_l = mn_img(mn_box, &img_m_swa, acc_left + M_LANE_L_X + 2, MN_SWA_Y, MN_SWA);
+    mn_swa_r = mn_img(mn_box, &img_m_swa,
+                      acc_left + M_LANE_R_X + img_m_lane_r.header.w - img_m_swa.header.w - 2,
+                      MN_SWA_Y, MN_SWA);
     mn_set_num  = mn_label(mn_box, &hud_font_mdist, 0xffffff);
     mn_set_unit = mn_label(mn_box, &hud_font_munit20, MN_UNIT_SMALL);
     mn_lim = mn_img(mn_box, &img_limiter, MN_RZ_CX - 15, 60, 0xffffff);
@@ -715,12 +717,12 @@ static void mn_acc_layout(bool compact)
     static const struct {
         const lv_img_dsc_t *normal, *small;
         int x, y, sx, sy;
-    } assets[] = {
+    } masks[] = {
         {&img_m_lane_l, &img_c_lane_l, M_LANE_L_X, M_LANE_L_Y, C_LANE_L_X, C_LANE_L_Y},
         {&img_m_lane_r, &img_c_lane_r, M_LANE_R_X, M_LANE_R_Y, C_LANE_R_X, C_LANE_R_Y},
         {&img_m_lead, &img_c_lead, M_LEAD_X, M_LEAD_Y, C_LEAD_X, C_LEAD_Y},
         {&img_m_arcs, &img_c_arcs, M_ARCS_X, M_ARCS_Y, C_ARCS_X, C_ARCS_Y},
-        {&img_m_own_grey, &img_c_own_grey, M_OWN_X, M_OWN_Y, C_OWN_X, C_OWN_Y},
+        {&img_m_own, &img_c_own, M_OWN_X, M_OWN_Y, C_OWN_X, C_OWN_Y},
     };
     lv_obj_t *layers[] = {mn_lane_l, mn_lane_r, mn_lead, mn_arcs, mn_own};
     int cx = compact ? FULL_ACC_CX : MN_RZ_CX;
@@ -728,18 +730,19 @@ static void mn_acc_layout(bool compact)
     lv_obj_set_size(mn_acc_box, w, compact ? C_ACC_H : M_ACC_H);
     lv_obj_set_pos(mn_acc_box, cx - w / 2, compact ? FULL_ICON_Y : MN_ICON_Y);
     for (unsigned i = 0; i < sizeof layers / sizeof layers[0]; ++i) {
-        lv_img_set_src(layers[i], compact ? assets[i].small : assets[i].normal);
-        lv_obj_set_pos(layers[i], compact ? assets[i].sx : assets[i].x, compact ? assets[i].sy : assets[i].y);
+        lv_img_set_src(layers[i], compact ? masks[i].small : masks[i].normal);
+        lv_obj_set_pos(layers[i], compact ? masks[i].sx : masks[i].x, compact ? masks[i].sy : masks[i].y);
     }
     lv_img_set_src(mn_swa_l, compact ? &img_c_swa : &img_m_swa);
     lv_img_set_src(mn_swa_r, compact ? &img_c_swa : &img_m_swa);
-    int left = cx - w / 2, y = (compact ? 46 : MN_SWA_Y) - HUD_SWA_HALO_PAD;
-    lv_obj_set_pos(mn_swa_l, (compact ? cx - 59 : left) - HUD_SWA_HALO_PAD, y);
-    lv_obj_set_pos(mn_swa_r, (compact ? cx + 42 : left + w - M_SWA_W) - HUD_SWA_HALO_PAD, y);
+    int left = cx - w / 2;
+    lv_obj_set_pos(mn_swa_l, compact ? cx - 59 : left + M_LANE_L_X + 2, compact ? 46 : MN_SWA_Y);
+    lv_obj_set_pos(mn_swa_r, compact ? cx + 42 : left + M_LANE_R_X + img_m_lane_r.header.w - img_m_swa.header.w - 2,
+                   compact ? 46 : MN_SWA_Y);
     lv_obj_set_x(mn_lim, cx - 15);
 }
 
-static void mn_readout(lv_obj_t *digits, lv_obj_t *unit_label, const char *num, const char *unit, int cx, int right)
+static void mn_readout(lv_obj_t *digits, lv_obj_t *unit_label, const char *num, const char *unit, int cx, int right, int base)
 {
     const lv_font_t *font = &hud_font_mdist;
     const int gap = 7;
@@ -758,8 +761,8 @@ static void mn_readout(lv_obj_t *digits, lv_obj_t *unit_label, const char *num, 
     if (full_speed) cx -= (unit_w + (b - a) % 2) / 2;
     cx = LV_MIN(cx, right - unit_w - (b - a + 1) / 2);
     int left;
-    int w = mn_digits(digits, font, num, cx, MN_DIST_BASE, &left);
-    mn_text_at(unit_label, &hud_font_munit20, unit, left + w + gap, MN_DIST_BASE);
+    int w = mn_digits(digits, font, num, cx, base, &left);
+    mn_text_at(unit_label, &hud_font_munit20, unit, left + w + gap, base);
 }
 
 /* Подгоняем видимый контур символа к прямоугольнику левой зоны. */
@@ -807,32 +810,49 @@ static void mn_update(const HudData *d, uint32_t now, const MinCtx *c)
         bool changed = false;
         lv_area_t bounds;
         const lv_img_dsc_t *src = c->nav ? hud_nav_icon(d, &bounds, &changed) : NULL;
-        bool street = !full_speed && src && d->man_main != HUD_NAV_OFFROAD && d->nav_next_street[0];
+        const char *instruction = c->nav && !src && !c->calc
+            ? hud_nav_instruction(d, g_lang == HUD_LANG_EN) : NULL;
+        bool maneuver = src || instruction;
+        bool street = !full_speed && maneuver && d->man_main != HUD_NAV_OFFROAD && d->nav_next_street[0];
         vis(mn_street, street);
         if (street) set_text(mn_street, d->nav_next_street);
 
         int width = full_speed ? FULL_SIDE_W : 204;
-        unsigned lane_count = src && d->man_main != HUD_NAV_OFFROAD
+        unsigned lane_count = maneuver && d->man_main != HUD_NAV_OFFROAD
             ? LV_MIN(d->nav_lane_count, HUD_NAV_MAX_LANES) : 0;
         mn_update_lanes(d, lane_count, width);
         bool show_lanes = mn_lane_count > 1;
-        bool distance = src && (d->valid & V_MDIST);
+        bool distance = maneuver && (d->valid & V_MDIST);
         vis(mn_arrow, src != NULL);
         vis(mn_dist_num, distance);
         vis(mn_dist_unit, distance);
 
-        if (src) {
-            char num[16] = {0}, unit[12] = {0};
-            int left = 5, right = width - 5, top = street ? 28 : 5;
+        int left = 5, right = width - 5, top = street ? 28 : 5;
+        int distance_base = show_lanes ? 139 : MN_DIST_BASE;
+        char num[16] = {0}, unit[12] = {0};
+        if (distance) {
+            char formatted[24];
+            fmt_dist(formatted, sizeof formatted, d->man_dist_x10, d->man_unit);
+            int split = (int)strspn(formatted, "0123456789.");
+            snprintf(num, sizeof num, "%.*s", split, formatted);
+            snprintf(unit, sizeof unit, "%s", formatted + split);
+        }
+
+        vis(mn_instruction, instruction != NULL);
+        const char *label = instruction ? instruction : "";
+        if (lv_label_get_text(mn_instruction) != label)
+            lv_label_set_text_static(mn_instruction, label);
+        if (instruction) {
+            int bottom = distance ? distance_base - 39 : show_lanes ? 141 : 164;
+            lv_obj_set_width(mn_instruction, right - left);
+            lv_obj_set_pos(mn_instruction, left, (top + bottom - hud_font_mstreet.line_height) / 2);
+            if (distance)
+                mn_readout(mn_dist_num, mn_dist_unit, num, unit, width / 2, width - 4, distance_base);
+        } else if (src) {
             int bottom = show_lanes ? 141 : distance ? 122 : 164;
             int zoom;
             lv_point_t origin = mn_nav_position(&bounds, left, right, top, bottom, &zoom);
             if (distance) {
-                char formatted[24];
-                fmt_dist(formatted, sizeof formatted, d->man_dist_x10, d->man_unit);
-                int split = (int)strspn(formatted, "0123456789.");
-                snprintf(num, sizeof num, "%.*s", split, formatted);
-                snprintf(unit, sizeof unit, "%s", formatted + split);
                 if (show_lanes) {
                     const lv_font_t *font = &hud_font_menu;
                     int a, b;
@@ -869,7 +889,7 @@ static void mn_update(const HudData *d, uint32_t now, const MinCtx *c)
                     mn_digits(mn_dist_num, font, num, x + (b - a) / 2, base, NULL);
                     mn_text_at(mn_dist_unit, &hud_font_munit20, unit, x + b - a + 3, base);
                 } else {
-                    mn_readout(mn_dist_num, mn_dist_unit, num, unit, width / 2, width - 4);
+                    mn_readout(mn_dist_num, mn_dist_unit, num, unit, width / 2, width - 4, MN_DIST_BASE);
                 }
             }
             if (lv_img_get_src(mn_arrow) != src) {
@@ -983,6 +1003,7 @@ static void mn_update(const HudData *d, uint32_t now, const MinCtx *c)
                     (!c->lim_on && (c->acc_on || c->obj_warn));
         vis(mn_acc_box, icon);
         if (icon) {
+            uint32_t car = c->acc_on ? (c->acc_status == 3 ? MN_GREEN : c->acc_status == 4 ? 0xffffff : MN_CAR_GREY) : MN_CAR_GREY;
             uint32_t lane_idle = ((c->acc_on && c->acc_status >= 3) || swa_any) ? MN_LANE_GREY : MN_LANE_DARK;   /* Side Assist — серые полосы */
             for (int side = 0; side < 2; side++) {
                 uint8_t lv  = side ? d->lka_line_r : d->lka_line_l;
@@ -991,28 +1012,18 @@ static void mn_update(const HudData *d, uint32_t now, const MinCtx *c)
                 if (c->lka_on) {
                     if (wr || lv == 3)  col = ((now % 500) < 250) ? C_ORANGE : MN_LANE_DARK;
                     else if (lv == 2)   col = MN_GREEN;
-                    else                col = MN_LANE_YELLOW;
+                    else                col = MN_YELLOW;
                 } else if (c->aca_on)   col = MN_GREEN;
                 else                    col = lane_idle;
                 set_img_color(side ? mn_lane_r : mn_lane_l, col);
             }
             bool veh = !c->lim_on;                       /* при лимитере машин и радара нет — только полосы */
             vis(mn_own, veh);
-            if (veh) {
-                bool active = c->acc_on && c->acc_status == 3;
-                const lv_img_dsc_t *own = full_speed
-                    ? (active ? &img_c_own : &img_c_own_grey)
-                    : (active ? &img_m_own : &img_m_own_grey);
-                set_img_source(mn_own, own);
-            }
+            if (veh) set_img_color(mn_own, car);
             vis(mn_lead, veh && c->obj);
-            if (veh && c->obj) {
-                const lv_img_dsc_t *lead = full_speed
-                    ? (c->obj_warn ? &img_c_lead_red : &img_c_lead)
-                    : (c->obj_warn ? &img_m_lead_red : &img_m_lead);
-                set_img_source(mn_lead, lead);
-            }
+            if (veh && c->obj) set_img_color(mn_lead, c->obj_warn ? C_OBJ_WARN : car);
             vis(mn_arcs, veh && c->arcs);
+            if (veh && c->arcs) set_img_color(mn_arcs, car);
         }
         uint8_t sides = c->swa_i | c->swa_w;
         bool flash_on = (now % 400) < 200;
@@ -1033,7 +1044,7 @@ static void mn_update(const HudData *d, uint32_t now, const MinCtx *c)
             snprintf(buf, sizeof buf, "%u", spd((raw * 32u + 50u) / 100u));
             bool dim = acc_num && d->acc_status == 2;
             mn_readout(mn_set_num, mn_set_unit, buf, g_units == HUD_UNITS_MI ? "mph" : tx->kmh,
-                       full_speed ? FULL_ACC_CX : MN_RZ_CX, 640 - MN_ACC_RIGHT_MARGIN);
+                       full_speed ? FULL_ACC_CX : MN_RZ_CX, 640 - MN_ACC_RIGHT_MARGIN, MN_DIST_BASE);
             set_text_color(mn_set_num, dim ? 0x828282 : 0xffffff);
             set_text_color(mn_set_unit, dim ? 0x6e6e6e : MN_UNIT_SMALL);
         } else {

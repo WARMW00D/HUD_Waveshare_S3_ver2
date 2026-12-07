@@ -3,29 +3,24 @@
 #define HUD_MIN_IMAGES_H
 #include "lvgl.h"
 
-#define HUD_SWA_HALO_PAD 3
-
 #define M_ACC_W 157
 #define M_ACC_H 122
 extern const lv_img_dsc_t img_m_lane_l;
 #define M_LANE_L_X 0
-#define M_LANE_L_Y 18
+#define M_LANE_L_Y 19
 extern const lv_img_dsc_t img_m_lane_r;
-#define M_LANE_R_X 107
-#define M_LANE_R_Y 18
-extern const lv_img_dsc_t img_m_arcs;
-#define M_ARCS_X 57
-#define M_ARCS_Y 34
-#define M_SWA_W 26
-extern const lv_img_dsc_t img_m_swa;
-extern const lv_img_dsc_t img_m_own;
-#define M_OWN_X 49
-#define M_OWN_Y 59
-extern const lv_img_dsc_t img_m_own_grey;
+#define M_LANE_R_X 108
+#define M_LANE_R_Y 19
 extern const lv_img_dsc_t img_m_lead;
-#define M_LEAD_X 62
+#define M_LEAD_X 46
 #define M_LEAD_Y 0
-extern const lv_img_dsc_t img_m_lead_red;
+extern const lv_img_dsc_t img_m_arcs;
+#define M_ARCS_X 48
+#define M_ARCS_Y 36
+extern const lv_img_dsc_t img_m_own;
+#define M_OWN_X 30
+#define M_OWN_Y 64
+extern const lv_img_dsc_t img_m_swa;
 
 #define C_ACC_W 125
 #define C_ACC_H 97
@@ -33,20 +28,18 @@ extern const lv_img_dsc_t img_c_lane_l;
 #define C_LANE_L_X 0
 #define C_LANE_L_Y 14
 extern const lv_img_dsc_t img_c_lane_r;
-#define C_LANE_R_X 84
-#define C_LANE_R_Y 13
-extern const lv_img_dsc_t img_c_arcs;
-#define C_ARCS_X 45
-#define C_ARCS_Y 26
-extern const lv_img_dsc_t img_c_swa;
-extern const lv_img_dsc_t img_c_own;
-#define C_OWN_X 39
-#define C_OWN_Y 47
-extern const lv_img_dsc_t img_c_own_grey;
+#define C_LANE_R_X 85
+#define C_LANE_R_Y 14
 extern const lv_img_dsc_t img_c_lead;
-#define C_LEAD_X 49
+#define C_LEAD_X 36
 #define C_LEAD_Y 0
-extern const lv_img_dsc_t img_c_lead_red;
+extern const lv_img_dsc_t img_c_arcs;
+#define C_ARCS_X 37
+#define C_ARCS_Y 28
+extern const lv_img_dsc_t img_c_own;
+#define C_OWN_X 24
+#define C_OWN_Y 50
+extern const lv_img_dsc_t img_c_swa;
 extern const lv_img_dsc_t img_doors_body;
 #define DOORS_BODY_X 0
 #define DOORS_BODY_Y 0

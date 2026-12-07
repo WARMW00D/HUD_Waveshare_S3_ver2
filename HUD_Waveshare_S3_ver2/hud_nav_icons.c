@@ -27,13 +27,57 @@ static unsigned sector(uint8_t angle)
     return ((angle + 8u) >> 4) & 15;
 }
 
+static bool has_maneuver(uint8_t main)
+{
+    return main != 0 && main != 1 && main != 0x09 && main != 0x0A;
+}
+
+static uint8_t exit_course(uint8_t main, uint8_t course)
+{
+    if (main == 0x0F || main == 0x10 || !course || course == HUD_NAV_NO_COURSE)
+        return (main == 0x0F || main == 0x13) ? 4 : 1;
+    return course;
+}
+
+const char *hud_nav_instruction(const HudData *d, bool english)
+{
+    uint8_t course = hud_nav_course(d->man_dir);
+    if (!has_maneuver(d->man_main)) return NULL;
+    switch (d->man_main) {
+    case 0x03:
+        return english ? "Destination ahead" : "Вы приближаетесь к цели";
+    case 0x0B:
+        return english ? "Continue straight" : "Двигайтесь прямо";
+    case 0x0D: case 0x1C:
+        if (d->man_dir == 128) return english ? "Make a U-turn" : "Развернитесь";
+        break;
+    case 0x0F: case 0x10: case 0x13: case 0x14:
+        if (exit_course(d->man_main, course) >= 4)
+            return english ? "Take the exit on the right" : "Сверните на съезд справа";
+        return english ? "Take the exit on the left" : "Сверните на съезд слева";
+    case 0x15: case 0x16: case 0x1A: case 0x1B:
+        return english ? "Follow the route at the roundabout" : "На кольце следуйте маршруту";
+    case 0x19:
+        return english ? "Make a U-turn" : "Развернитесь";
+    case 0x1D:
+        return english ? "Approach the roundabout" : "Приближаетесь к кольцу";
+    }
+    if (course == HUD_NAV_NO_COURSE)
+        return english ? "Follow navigation guidance" : "Следуйте указаниям навигатора";
+    if (course == 0) return english ? "Continue straight" : "Двигайтесь прямо";
+    if (course == 1) return english ? "Bear left" : "Держитесь левее";
+    if (course == 4) return english ? "Bear right" : "Держитесь правее";
+    if (course < 4) return english ? "Turn left" : "Поверните налево";
+    return english ? "Turn right" : "Поверните направо";
+}
+
 static Maneuver select_maneuver(const HudData *d)
 {
     static const uint8_t *const turns[] = {icon_straight, icon_slight, icon_turn, icon_sharp};
     Maneuver m = {0};
     uint8_t course = hud_nav_course(d->man_dir);
+    if (!has_maneuver(d->man_main)) return m;
     switch (d->man_main) {
-    case 0: case 1: case 0x09: case 0x0A: return m;
     case 0x03: m.route = icon_flag; return m;
     case 0x19:
         m.route = icon_uturn;
@@ -47,11 +91,11 @@ static Maneuver select_maneuver(const HudData *d)
         break;
     case 0x0B: course = 0; break;
     case 0x0F: case 0x10: case 0x13: case 0x14:
-        if (d->man_main == 0x0F || d->man_main == 0x10 || !course || course == HUD_NAV_NO_COURSE)
-            course = (d->man_main == 0x0F || d->man_main == 0x13) ? 4 : 1;
+        course = exit_course(d->man_main, course);
         m.route = icon_exit;
         break;
     case 0x15: case 0x16: case 0x1A: case 0x1B: case 0x1D: {
+        if (d->man_main != 0x1D && d->man_dir == HUD_NAV_NO_COURSE) return m;
         m.circle = true;
         m.mirror = d->man_main == 0x16 || d->man_main == 0x1B;
         unsigned active = sector(d->man_dir);
@@ -67,10 +111,7 @@ static Maneuver select_maneuver(const HudData *d)
     }
     default: break;
     }
-    if (course == HUD_NAV_NO_COURSE) {
-        if (d->man_main != HUD_NAV_OFFROAD) return m;
-        course = 0;
-    }
+    if (course == HUD_NAV_NO_COURSE) return m;
     m.mirror = course >= 4;
     if (!m.route) m.route = turns[m.mirror ? course - 3 : course];
     if (d->man_main != HUD_NAV_OFFROAD) {
@@ -161,6 +202,7 @@ const lv_img_dsc_t *hud_nav_icon(const HudData *d, lv_area_t *bounds, bool *chan
         last = m;
         *changed = true;
     }
+    if (last_bounds.x1 > last_bounds.x2 || last_bounds.y1 > last_bounds.y2) return NULL;
     *bounds = last_bounds;
     return &image;
 }

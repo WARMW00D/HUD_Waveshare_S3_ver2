@@ -1,6 +1,6 @@
 # HUD_Waveshare_S3_ver2
 
-Firmware **1.4.4** for the Waveshare ESP32-S3-Touch-LCD-3.49 V2. The default platform is the Audi A4 B9 (MLB-Evo, I-CAN). For MQB (Comfort CAN), select `HUD_PLATFORM_MQB` in `hud_config.h`.
+Firmware **1.4.5** for the Waveshare ESP32-S3-Touch-LCD-3.49 V2. The default platform is the Audi A4 B9 (MLB-Evo, I-CAN). For MQB (Comfort CAN), select `HUD_PLATFORM_MQB` in `hud_config.h`.
 
 [Русская версия](README_ru.md)
 
@@ -10,13 +10,15 @@ The HUD receives vehicle data **directly over CAN through its own transceiver** 
 
 The HUD shows the upcoming maneuver as an anti-aliased white arrow. Gray marks the other branches and the rest of the roundabout. OffRoad uses a directional arrow based on BAP `Direction`. When several lanes are available, a row of smaller arrows shows recommended directions in white and alternatives in gray. The distance appears beside the maneuver when the lane row is visible.
 
-In 1.4.4, lane guidance stays visible if BAP sends the lane layout only once or repeats the same maneuver description. Explicit cancellation or a navigation reset clears the lane row. When the maneuver changes, the HUD clears the previous layout and can retain new lane guidance that arrived just before the new maneuver description.
+Lane guidance stays visible if BAP sends the lane layout only once or repeats the same maneuver description. Explicit cancellation or a navigation reset clears the lane row. When the maneuver changes, the HUD clears the previous layout and can retain new lane guidance that arrived just before the new maneuver description.
+
+If the HUD cannot draw the active maneuver, it shows a driving instruction in the arrow area in the street-name font. Long instructions scroll horizontally. Distance and lane guidance remain visible when available. If the maneuver direction is missing, the HUD tells the driver to follow the navigator.
 
 ### Standard mode
 
 - Left side. Maneuver arrow, distance, next street and lane guidance.
 - Center. Vehicle speed and its unit. The speed-limit sign is centered below the digits. A camera alert shows the camera icon and distance. A red outline indicates excess speed.
-- Right side. ACC, Lane Assist, speed limiter and Side Assist. Lane Assist lines remain visible with the limiter active. During an ACC distance warning, the vehicle ahead turns red.
+- Right side. ACC, Lane Assist, speed limiter and Side Assist. Lane Assist lines remain visible with the limiter active. The assistant panel uses the outlined cars and radar arcs from version 1.1.4. During an ACC distance warning, the lead car outline turns red.
 - Turn indicators are green and hazards are red. Pre sense and open doors, hood or tailgate occupy the navigation area. Brightness follows ambient light and the vehicle dimmer.
 
 ### Full-height speed mode
@@ -30,33 +32,39 @@ Tap the display once at any speed to switch modes. The HUD stores the selected l
 
 ### Side Assist
 
-Under **Side Assist** in settings, select **Triangles** or **Gradient**. In the gradient mode, the edge on the side where a vehicle is detected glows red and fades toward the center. The corresponding edge flashes during a warning. The HUD remembers the selection and defaults to triangles.
+Under **Side Assist** in settings, select **Triangles** or **Gradient**. In the gradient mode, the edge on the side where a vehicle is detected glows red and fades toward the center. The corresponding edge flashes during a warning. The HUD remembers the selection and defaults to triangles. In standard mode the triangles sit closer to the lane lines, with a visible gap.
 
-## Simulator screenshots for 1.4.4
+## Simulator screenshots for 1.4.5
 
 The 640×172 screenshots show replay from the October 18 and November 21 CAN logs alongside demonstration scenes. Street names are hidden in the replay screenshots.
 
-![Right turn and a centered speed-limit sign](preview/hud-1.4.4-turn.png)
+![Right turn and a centered speed-limit sign](preview/hud-1.4.5-turn.png)
 
-![Five lanes before a maneuver, with the recommended lane highlighted in white](preview/hud-1.4.4-five-lanes.png)
+![Five lanes before a maneuver, with the recommended lane highlighted in white](preview/hud-1.4.5-five-lanes.png)
 
-![Roundabout with lane guidance](preview/hud-1.4.4-roundabout.png)
+![Active ACC, green lanes and Side Assist triangles](preview/hud-1.4.5-triangle-assist.png)
 
-![Full-height speed mode with a roundabout, three lanes and a right-side Side Assist indicator](preview/hud-1.4.4-full-speed-replay.png)
+![Roundabout with lane guidance](preview/hud-1.4.5-roundabout.png)
 
-![Full-height speed mode with a roundabout, lane guidance and left-side Side Assist glow](preview/hud-1.4.4-full-speed.png)
+![Full-height speed mode with a roundabout, three lanes and a right-side Side Assist indicator](preview/hud-1.4.5-full-speed-replay.png)
 
-![U-turn](preview/hud-1.4.4-uturn.png)
+![Full-height speed mode and left-side Side Assist gradient](preview/hud-1.4.5-full-speed.png)
 
-![Exit](preview/hud-1.4.4-exit.png)
+![U-turn](preview/hud-1.4.5-uturn.png)
 
-![OffRoad direction arrow](preview/hud-1.4.4-offroad.png)
+![Exit](preview/hud-1.4.5-exit.png)
 
-![Speed camera, distance to it and red overspeed outline](preview/hud-1.4.4-camera.png)
+![OffRoad direction arrow](preview/hud-1.4.5-offroad.png)
 
-![ACC distance warning and a yellow Lane Assist line on the right](preview/hud-1.4.4-acc-warning.png)
+![Text guidance in standard mode](preview/hud-1.4.5-fallback-standard.png)
 
-![Open driver door and hood](preview/hud-1.4.4-open-panels.png)
+![Text guidance in full-height speed mode](preview/hud-1.4.5-fallback-compact.png)
+
+![Speed camera, distance to it and red overspeed outline](preview/hud-1.4.5-camera.png)
+
+![Red lead-vehicle outline during an ACC warning](preview/hud-1.4.5-acc-warning.png)
+
+![Open driver door and hood](preview/hud-1.4.5-open-panels.png)
 
 ## Settings menu
 
