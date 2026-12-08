@@ -1,6 +1,6 @@
 # HUD_Waveshare_S3_ver2
 
-Firmware **1.4.5** for the Waveshare ESP32-S3-Touch-LCD-3.49 V2. The default platform is the Audi A4 B9 (MLB-Evo, I-CAN). For MQB (Comfort CAN), select `HUD_PLATFORM_MQB` in `hud_config.h`.
+Firmware **1.4.8** for the Waveshare ESP32-S3-Touch-LCD-3.49 V2. The default platform is the Audi A4 B9 (MLB-Evo, I-CAN). For MQB (Comfort CAN), select `HUD_PLATFORM_MQB` in `hud_config.h`.
 
 [Русская версия](README_ru.md)
 
@@ -13,6 +13,8 @@ The HUD shows the upcoming maneuver as an anti-aliased white arrow. Gray marks t
 Lane guidance stays visible if BAP sends the lane layout only once or repeats the same maneuver description. Explicit cancellation or a navigation reset clears the lane row. When the maneuver changes, the HUD clears the previous layout and can retain new lane guidance that arrived just before the new maneuver description.
 
 If the HUD cannot draw the active maneuver, it shows a driving instruction in the arrow area in the street-name font. Long instructions scroll horizontally. Distance and lane guidance remain visible when available. If the maneuver direction is missing, the HUD tells the driver to follow the navigator.
+
+When BAP sends a follow-up maneuver, a small white arrow appears to the right of the distance. The arrow matches the height of the distance digits in both modes. In full-height speed mode, lane guidance sits above the distance.
 
 ### Standard mode
 
@@ -33,6 +35,18 @@ Tap the display once at any speed to switch modes. The HUD stores the selected l
 ### Side Assist
 
 Under **Side Assist** in settings, select **Triangles** or **Gradient**. In the gradient mode, the edge on the side where a vehicle is detected glows red and fades toward the center. The corresponding edge flashes during a warning. The HUD remembers the selection and defaults to triangles. In standard mode the triangles sit closer to the lane lines, with a visible gap.
+
+## Lane guidance when a follow-up maneuver becomes active
+
+Lane guidance remains visible when “continue straight, then turn” changes to the same turn as the active maneuver. An explicit lane-guidance cancellation or a route reset still clears the lanes.
+
+![Eight lanes remain visible after the right turn becomes active](preview/hud-1.4.8-lane-handoff.png)
+
+## Follow-up maneuver in 1.4.7
+
+![Follow-up turn after the distance](preview/hud-1.4.7-next-maneuver.png)
+
+![Follow-up turn in full-height speed mode](preview/hud-1.4.7-next-maneuver-compact.png)
 
 ## Simulator screenshots for 1.4.5
 

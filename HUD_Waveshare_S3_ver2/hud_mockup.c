@@ -352,6 +352,9 @@ LV_FONT_DECLARE(hud_font_mcdisc3);  /*   3 цифры                           
 #define MN_ACC_RIGHT_MARGIN 2
 #define MN_RZ_CX    (640 - MN_ACC_RIGHT_MARGIN - M_ACC_W + M_ACC_W / 2)
 #define MN_ARROW_X  6        /* кадр стрелки 192x130: по центру левой зоны */
+#define MN_LANES_Y  146
+#define MN_LANES_ABOVE_DIST_Y 106
+#define MN_NEXT_GAP   5
 #define MN_DIST_BASE 168     /* базовая линия расстояния и заданной скорости ACC */
 #define MN_SPD_BASE  106      /* базовая линия скорости               */
 #define MN_SIGN_D    56      /* знак / камера                        */
@@ -389,7 +392,7 @@ void hud_set_full_speed(bool enabled)
 #define SWA_GLOW_COLOR 0x7c2418
 
 static lv_obj_t *mn_box, *mn_swa_glow_l, *mn_swa_glow_r;
-static lv_obj_t *mn_arrow, *mn_nav_lanes, *mn_street, *mn_instruction, *mn_dist_num, *mn_dist_unit, *mn_calc;
+static lv_obj_t *mn_arrow, *mn_nav_lanes, *mn_street, *mn_instruction, *mn_dist_num, *mn_dist_unit, *mn_follow_arrow, *mn_calc;
 static lv_obj_t *mn_spd, *mn_spd_unit, *mn_spd_ol[8];   /* mn_spd_ol — красная обводка цифр скорости при превышении */
 static lv_obj_t *mn_sign, *mn_sign_lbl, *mn_sign_end, *mn_sign_car_l, *mn_sign_car_r;
 static lv_obj_t *mn_cam_sq, *mn_cam_disc, *mn_cam_lbl, *mn_cam_eye, *mn_cam_dist;
@@ -540,6 +543,105 @@ static lv_obj_t *mn_swa_glow(lv_obj_t *parent, bool right)
 static HudNavLane mn_lanes[HUD_NAV_MAX_LANES];
 static unsigned mn_lane_count;
 
+static void mn_draw_arrow_tip(lv_draw_ctx_t *draw, const lv_draw_line_dsc_t *line,
+                              lv_point_t joint, lv_point_t tip, int size)
+{
+    lv_draw_line(draw, line, &joint, &tip);
+    int dx = tip.x - joint.x, dy = tip.y - joint.y;
+    if (!dx && !dy) return;
+    float wing = size / sqrtf(dx * dx + dy * dy);
+    int wing_a = (int)lroundf((dx + dy) * wing);
+    int wing_b = (int)lroundf((dx - dy) * wing);
+    lv_point_t a = {tip.x - wing_a, tip.y + wing_b};
+    lv_point_t b = {tip.x - wing_b, tip.y - wing_a};
+    lv_draw_line(draw, line, &tip, &a);
+    lv_draw_line(draw, line, &tip, &b);
+}
+
+static int mn_lane_tip_offset(unsigned dir)
+{
+    if (!dir) return 0;
+    unsigned kind = (dir - 1) % 3;
+    return (int)kind * 5;
+}
+
+static void mn_draw_lane_direction(lv_draw_ctx_t *draw, const lv_draw_line_dsc_t *line,
+                                   lv_point_t joint, int top, int reach, unsigned dir, int wing)
+{
+    int side = dir < 4 ? -1 : 1;
+    lv_point_t tip = {joint.x + (dir ? side * reach : 0),
+                      top + mn_lane_tip_offset(dir)};
+    mn_draw_arrow_tip(draw, line, joint, tip, wing);
+}
+
+static int mn_follow_width(int height)
+{
+    return (height * 2 + 2) / 3;
+}
+
+static uint8_t mn_follow_shape, mn_follow_dir;
+
+static void mn_draw_follow_arrow(lv_event_t *event)
+{
+    lv_draw_ctx_t *draw = lv_event_get_draw_ctx(event);
+    lv_area_t area;
+    lv_obj_get_coords(lv_event_get_target(event), &area);
+    int size = lv_area_get_height(&area);
+    int width = lv_area_get_width(&area);
+    int x = area.x1 + width / 2;
+    lv_draw_line_dsc_t line;
+    lv_draw_line_dsc_init(&line);
+    line.width = size >= 28 ? 3 : 2;
+    int inset = line.width / 2;
+    int top = area.y1 + inset, base = area.y2 - inset;
+    int wing = LV_MAX(2, size / 8);
+    line.color = lv_color_white();
+    line.round_start = line.round_end = 1;
+
+    if (mn_follow_shape < HUD_NAV_COURSES) {
+        lv_point_t tail = {x, base}, joint = {x, base - size / 2};
+        lv_draw_line(draw, &line, &tail, &joint);
+        mn_draw_lane_direction(draw, &line, joint, top - mn_lane_tip_offset(mn_follow_shape),
+                               (width - 1) / 2 - inset, mn_follow_shape, wing);
+    } else if (mn_follow_shape == HUD_NAV_NEXT_UTURN_L || mn_follow_shape == HUD_NAV_NEXT_UTURN_R) {
+        int side = mn_follow_shape == HUD_NAV_NEXT_UTURN_L ? -1 : 1;
+        int half = size / 5;
+        lv_point_t tail = {x - side * half, base}, a = {tail.x, top};
+        lv_point_t b = {x + side * half, top}, tip = {b.x, base};
+        lv_draw_line(draw, &line, &tail, &a);
+        lv_draw_line(draw, &line, &a, &b);
+        mn_draw_arrow_tip(draw, &line, b, tip, wing);
+    } else if (mn_follow_shape == HUD_NAV_NEXT_FLAG) {
+        lv_point_t a = {x - size / 6, base}, b = {a.x, top}, c = {x + size / 4, top};
+        lv_point_t d = {c.x, top + size / 3}, e = {a.x, d.y};
+        lv_draw_line(draw, &line, &a, &b);
+        lv_draw_line(draw, &line, &b, &c);
+        lv_draw_line(draw, &line, &c, &d);
+        lv_draw_line(draw, &line, &d, &e);
+    } else {
+        const int radius = size / 4, cy = area.y1 + size / 2;
+        lv_draw_arc_dsc_t ring;
+        lv_draw_arc_dsc_init(&ring);
+        ring.width = line.width;
+        ring.color = lv_color_white();
+        lv_point_t center = {x, cy};
+        lv_draw_arc(draw, &ring, &center, radius, 0, 360);
+        lv_point_t tail = {x, base}, inlet = {x, cy + radius - 1};
+        lv_draw_line(draw, &line, &tail, &inlet);
+        if (mn_follow_shape == HUD_NAV_NEXT_RING) {
+            unsigned angle = mn_follow_dir * 360u / 256u;
+            int dx = -lv_trigo_sin(angle), dy = -lv_trigo_sin(angle + 90);
+            lv_point_t joint = {x + dx * (radius - 1) / LV_TRIGO_SIN_MAX,
+                               cy + dy * (radius - 1) / LV_TRIGO_SIN_MAX};
+            int exit_radius = size / 2 - inset;
+            int exit_width = (width - 1) / 2 - inset;
+            lv_point_t tip = {x + dx * exit_width / LV_TRIGO_SIN_MAX,
+                             cy + dy * exit_radius / LV_TRIGO_SIN_MAX};
+            mn_draw_arrow_tip(draw, &line, joint, tip, wing);
+        }
+    }
+}
+
 static void mn_draw_lanes(lv_event_t *event)
 {
     lv_obj_t *obj = lv_event_get_target(event);
@@ -565,20 +667,7 @@ static void mn_draw_lanes(lv_event_t *event)
             bool selected = lane->recommended && (dir == lane->primary ||
                             !(lane->directions & (1u << LV_MIN(lane->primary, 7))));
             line.color = lv_color_hex(selected ? 0xffffff : 0x777777);
-            int kind = dir ? (int)((dir - 1) % 3 + 1) : 0;
-            int side = dir < 4 ? -1 : 1;
-            lv_point_t tip = {x + (dir ? side * reach : 0),
-                              kind == 2 ? top + 5 : kind == 3 ? top + 10 : top};
-            lv_draw_line(draw, &line, &joint, &tip);
-            /* Направляем наконечник вдоль последнего отрезка стрелки. */
-            int dx = tip.x - joint.x, dy = tip.y - joint.y;
-            float wing = (slot < 13 ? 2.f : 3.f) / sqrtf(dx * dx + dy * dy);
-            int wing_a = (int)lroundf((dx + dy) * wing);
-            int wing_b = (int)lroundf((dx - dy) * wing);
-            lv_point_t a = {tip.x - wing_a, tip.y + wing_b};
-            lv_point_t b = {tip.x - wing_b, tip.y - wing_a};
-            lv_draw_line(draw, &line, &tip, &a);
-            lv_draw_line(draw, &line, &tip, &b);
+            mn_draw_lane_direction(draw, &line, joint, top, reach, dir, slot < 13 ? 2 : 3);
         }
         line.color = lv_color_hex(lane->recommended ? 0xffffff : 0x777777);
         lv_point_t tail = {x, base};
@@ -629,10 +718,15 @@ static void mn_build(lv_obj_t *scr)
     lv_obj_add_flag(mn_instruction, LV_OBJ_FLAG_HIDDEN);
     mn_dist_num  = mn_label(mn_box, &hud_font_mdist, 0xffffff);
     mn_dist_unit = mn_label(mn_box, &hud_font_munit20, MN_UNIT_SMALL);
+    mn_follow_arrow = lv_obj_create(mn_box);
+    lv_obj_remove_style_all(mn_follow_arrow);
+    lv_obj_clear_flag(mn_follow_arrow, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_flag(mn_follow_arrow, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_add_event_cb(mn_follow_arrow, mn_draw_follow_arrow, LV_EVENT_DRAW_MAIN, NULL);
     mn_calc      = mn_label(mn_box, &hud_font_mdist, C_GRAY);
     mn_nav_lanes = lv_obj_create(mn_box);
     lv_obj_remove_style_all(mn_nav_lanes);
-    lv_obj_set_pos(mn_nav_lanes, 0, 146);
+    lv_obj_set_pos(mn_nav_lanes, 0, MN_LANES_Y);
     lv_obj_set_size(mn_nav_lanes, 204, 24);
     lv_obj_clear_flag(mn_nav_lanes, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_add_flag(mn_nav_lanes, LV_OBJ_FLAG_HIDDEN);
@@ -742,27 +836,33 @@ static void mn_acc_layout(bool compact)
     lv_obj_set_x(mn_lim, cx - 15);
 }
 
-static void mn_readout(lv_obj_t *digits, lv_obj_t *unit_label, const char *num, const char *unit, int cx, int right, int base)
+static int mn_readout(lv_obj_t *digits, lv_obj_t *unit_label, const char *num, const char *unit,
+                      int cx, int right, int base, int *arrow_size)
 {
-    const lv_font_t *font = &hud_font_mdist;
+    const lv_font_t *const fonts[] = {&hud_font_mdist, &hud_font_menu, LV_FONT_DEFAULT};
+    const lv_font_t *font;
     const int gap = 7;
-    int a, b;
+    int a, b, reserve;
     int unit_w = unit[0] ? mn_text_w(&hud_font_munit20, unit) + gap : 0;
-    mn_ink(font, num, 0, &a, &b);
-    if (full_speed && b - a + unit_w > FULL_SIDE_W - 6) {
-        font = &hud_font_menu;
+    for (unsigned i = 0; ; ++i) {
+        font = fonts[i];
         mn_ink(font, num, 0, &a, &b);
-        if (b - a + unit_w > FULL_SIDE_W - 6) {
-            font = LV_FONT_DEFAULT;
-            mn_ink(font, num, 0, &a, &b);
+        reserve = 0;
+        if (arrow_size) {
+            *arrow_size = mn_ink_ascent(font, num);
+            reserve = MN_NEXT_GAP + mn_follow_width(*arrow_size);
         }
+        if (!full_speed || b - a + unit_w + reserve <= FULL_SIDE_W - 6 || i == 2) break;
     }
+    cx -= reserve / 2;
+    right -= reserve;
     set_font(digits, font);
     if (full_speed) cx -= (unit_w + (b - a) % 2) / 2;
     cx = LV_MIN(cx, right - unit_w - (b - a + 1) / 2);
     int left;
     int w = mn_digits(digits, font, num, cx, base, &left);
     mn_text_at(unit_label, &hud_font_munit20, unit, left + w + gap, base);
+    return left + w + unit_w;
 }
 
 /* Подгоняем видимый контур символа к прямоугольнику левой зоны. */
@@ -828,7 +928,16 @@ static void mn_update(const HudData *d, uint32_t now, const MinCtx *c)
         vis(mn_dist_unit, distance);
 
         int left = 5, right = width - 5, top = street ? 28 : 5;
-        int distance_base = show_lanes ? 139 : MN_DIST_BASE;
+        bool lanes_above_dist = full_speed && show_lanes && distance;
+        int lanes_y = lanes_above_dist ? MN_LANES_ABOVE_DIST_Y : MN_LANES_Y;
+        lv_obj_set_y(mn_nav_lanes, lanes_y);
+        int distance_base = show_lanes && !lanes_above_dist ? 139 : MN_DIST_BASE;
+        uint8_t follow = maneuver && !c->calc
+            ? hud_nav_next_shape(d->man2_main, d->man2_dir) : HUD_NAV_NO_COURSE;
+        bool show_follow = follow != HUD_NAV_NO_COURSE;
+        int follow_size = show_follow ? mn_ink_ascent(&hud_font_mdist, "0") : 0;
+        int *follow_readout_size = show_follow ? &follow_size : NULL;
+        int follow_x = right - mn_follow_width(follow_size);
         char num[16] = {0}, unit[12] = {0};
         if (distance) {
             char formatted[24];
@@ -843,17 +952,20 @@ static void mn_update(const HudData *d, uint32_t now, const MinCtx *c)
         if (lv_label_get_text(mn_instruction) != label)
             lv_label_set_text_static(mn_instruction, label);
         if (instruction) {
-            int bottom = distance ? distance_base - 39 : show_lanes ? 141 : 164;
+            int bottom = distance || show_follow ? distance_base - 39 : show_lanes ? 141 : 164;
+            if (lanes_above_dist) bottom = lanes_y - 5;
             lv_obj_set_width(mn_instruction, right - left);
             lv_obj_set_pos(mn_instruction, left, (top + bottom - hud_font_mstreet.line_height) / 2);
             if (distance)
-                mn_readout(mn_dist_num, mn_dist_unit, num, unit, width / 2, width - 4, distance_base);
+                follow_x = mn_readout(mn_dist_num, mn_dist_unit, num, unit, width / 2,
+                                      width - 4, distance_base, follow_readout_size) + MN_NEXT_GAP;
         } else if (src) {
-            int bottom = show_lanes ? 141 : distance ? 122 : 164;
+            int bottom = show_follow ? distance_base - 39 : show_lanes ? 141 : distance ? 122 : 164;
+            if (lanes_above_dist) bottom = lanes_y - 5;
             int zoom;
             lv_point_t origin = mn_nav_position(&bounds, left, right, top, bottom, &zoom);
             if (distance) {
-                if (show_lanes) {
+                if (show_lanes && !show_follow && !lanes_above_dist) {
                     const lv_font_t *font = &hud_font_menu;
                     int a, b;
                     mn_ink(font, num, 0, &a, &b);
@@ -889,7 +1001,8 @@ static void mn_update(const HudData *d, uint32_t now, const MinCtx *c)
                     mn_digits(mn_dist_num, font, num, x + (b - a) / 2, base, NULL);
                     mn_text_at(mn_dist_unit, &hud_font_munit20, unit, x + b - a + 3, base);
                 } else {
-                    mn_readout(mn_dist_num, mn_dist_unit, num, unit, width / 2, width - 4, MN_DIST_BASE);
+                    follow_x = mn_readout(mn_dist_num, mn_dist_unit, num, unit, width / 2,
+                                          width - 4, distance_base, follow_readout_size) + MN_NEXT_GAP;
                 }
             }
             if (lv_img_get_src(mn_arrow) != src) {
@@ -899,6 +1012,16 @@ static void mn_update(const HudData *d, uint32_t now, const MinCtx *c)
             if (lv_img_get_zoom(mn_arrow) != zoom) lv_img_set_zoom(mn_arrow, (uint16_t)zoom);
             lv_obj_set_pos(mn_arrow, origin.x, origin.y);
             if (changed) lv_obj_invalidate(mn_arrow);
+        }
+        vis(mn_follow_arrow, show_follow);
+        if (show_follow) {
+            lv_obj_set_size(mn_follow_arrow, mn_follow_width(follow_size), follow_size);
+            lv_obj_set_pos(mn_follow_arrow, follow_x, distance_base - follow_size);
+            if (mn_follow_shape != follow || mn_follow_dir != d->man2_dir) {
+                mn_follow_shape = follow;
+                mn_follow_dir = d->man2_dir;
+                lv_obj_invalidate(mn_follow_arrow);
+            }
         }
         if (!full_speed && c->nav && c->calc) mn_digits(mn_calc, &hud_font_mdist, "...", MN_LZ_CX, 80, NULL);
         else vis(mn_calc, false);
@@ -1044,7 +1167,7 @@ static void mn_update(const HudData *d, uint32_t now, const MinCtx *c)
             snprintf(buf, sizeof buf, "%u", spd((raw * 32u + 50u) / 100u));
             bool dim = acc_num && d->acc_status == 2;
             mn_readout(mn_set_num, mn_set_unit, buf, g_units == HUD_UNITS_MI ? "mph" : tx->kmh,
-                       full_speed ? FULL_ACC_CX : MN_RZ_CX, 640 - MN_ACC_RIGHT_MARGIN, MN_DIST_BASE);
+                       full_speed ? FULL_ACC_CX : MN_RZ_CX, 640 - MN_ACC_RIGHT_MARGIN, MN_DIST_BASE, NULL);
             set_text_color(mn_set_num, dim ? 0x828282 : 0xffffff);
             set_text_color(mn_set_unit, dim ? 0x6e6e6e : MN_UNIT_SMALL);
         } else {

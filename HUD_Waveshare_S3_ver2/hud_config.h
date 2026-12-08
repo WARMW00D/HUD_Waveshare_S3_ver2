@@ -6,7 +6,7 @@
 
 /* Версия прошивки: MAJOR.MINOR.PATCH. MAJOR растёт при несовместимых изменениях (формат/логика базы камер, оповещений) и при появлении новой платформы автомобиля. */
 #define HUD_PROJECT_NAME "HUD_Waveshare_S3_ver2"
-#define HUD_FW_VERSION "1.4.5"
+#define HUD_FW_VERSION "1.4.8"
 
 /* ---- Источник данных ----
    HUD_SRC_BLE  — сырые CAN-кадры от сниффера / BLE-гейта по BLE (протокол ACL)

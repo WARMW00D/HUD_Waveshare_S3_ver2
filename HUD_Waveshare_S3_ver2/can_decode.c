@@ -302,11 +302,21 @@ void hud_data_reset_navigation(void)
     taskENTER_CRITICAL(&s_mux);
     s_data.rg_active = 0;
     s_data.man_raw_len = 0;
+    s_data.man2_main = s_data.man2_dir = 0;
     s_data.nav_next_street[0] = 0;
     s_data.nav_lane_count = 0;
     s_last[S_MAN] = s_last[S_MDIST] = s_last[S_DEST] = s_last[S_TTE] = 0;
     memset(s_bap, 0, sizeof s_bap);
     taskEXIT_CRITICAL(&s_mux);
+}
+
+/* «Прямо, затем поворот» и сам поворот могут обозначать один и тот же
+   перекрёсток. Полосы относятся к нему, даже если поворот ещё в Maneuver_2. */
+static uint16_t lane_maneuver_key(uint8_t main, uint8_t dir, uint8_t next_main, uint8_t next_dir)
+{
+    if (main == 0x0B && next_main > 1 && next_main != 0x09 && next_main != 0x0A && next_main != 0x0B)
+        return ((uint16_t)next_main << 8) | next_dir;
+    return ((uint16_t)main << 8) | dir;
 }
 
 static void add_lane_course(HudNavLane *lane, uint8_t course)
@@ -424,6 +434,7 @@ static void bap_message(uint16_t hdr, const uint8_t *p, uint16_t n)
             if (p[0] != 1) {
                 clear_route_lanes();
                 s_data.man_raw_len = 0;
+                s_data.man2_main = s_data.man2_dir = 0;
                 s_data.nav_next_street[0] = 0;
             }
             touch(S_MAN);
@@ -474,29 +485,34 @@ static void bap_message(uint16_t hdr, const uint8_t *p, uint16_t n)
             }
         }
         break;
-    case 0x17: /* ManeuverDescriptor — только Maneuver_1 */
+    case 0x17: /* ManeuverDescriptor — Maneuver_1 и Maneuver_2 */
         if (n >= 2) {
-            bool changed = s_data.man_raw_len && (p[0] != s_data.man_main || p[1] != s_data.man_dir);
+            uint8_t cnt = n >= 4 && p[3] <= sizeof s_data.man_side && n >= 4 + p[3] ? p[3] : 0;
+            unsigned off = 4 + cnt;
+            bool cancelled = p[0] == 0x09 || p[0] == 0x0A;
+            /* Maneuver_2: сразу за первым (4 байта + его боковые улицы). */
+            bool next = !cancelled && off + 1 < n && cnt == p[3];
+            uint8_t next_main = next ? p[off] : 0;
+            uint8_t next_dir = next ? p[off + 1] : 0;
+            uint16_t old_key = lane_maneuver_key(s_data.man_main, s_data.man_dir,
+                                                 s_data.man2_main, s_data.man2_dir);
+            uint16_t new_key = lane_maneuver_key(p[0], p[1], next_main, next_dir);
             /* Новый массив полос может опередить описание манёвра. */
-            if (changed && (!s_data.nav_lane_count || hud_now_ms() - s_nav_lanes_at > BAP_LANE_HANDOFF_MS))
+            if (s_data.man_raw_len && old_key != new_key &&
+                (!s_data.nav_lane_count || hud_now_ms() - s_nav_lanes_at > BAP_LANE_HANDOFF_MS))
                 clear_route_lanes();
-            if (p[0] == 0x09 || p[0] == 0x0A) {
+            if (cancelled) {
                 clear_route_lanes();
                 s_data.nav_next_street[0] = 0;
             }
             s_data.man_main = p[0];
             s_data.man_dir  = p[1];
             s_data.man_z    = n >= 3 ? p[2] : 0;
-            uint8_t cnt = n >= 4 && p[3] <= sizeof s_data.man_side && n >= 4 + p[3] ? p[3] : 0;
             s_data.man_side_n = cnt;
             memset(s_data.man_side, 0, sizeof s_data.man_side);
             if (cnt) memcpy(s_data.man_side, p + 4, cnt);
-            /* Maneuver_2: сразу за первым (4 байта + его боковые улицы) */
-            {
-                uint16_t off = (uint16_t)(4 + (n >= 4 ? p[3] : 0));
-                s_data.man2_main = (off + 1 < n) ? p[off]     : 0;
-                s_data.man2_dir  = (off + 1 < n) ? p[off + 1] : 0;
-            }
+            s_data.man2_main = next_main;
+            s_data.man2_dir  = next_dir;
             s_data.man_raw_len = (uint8_t)(n > 255 ? 255 : n);
             memset(s_data.man_raw, 0, sizeof s_data.man_raw);
             memcpy(s_data.man_raw, p, n < sizeof s_data.man_raw ? n : sizeof s_data.man_raw);

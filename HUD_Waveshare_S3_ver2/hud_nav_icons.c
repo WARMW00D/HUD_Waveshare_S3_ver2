@@ -39,6 +39,25 @@ static uint8_t exit_course(uint8_t main, uint8_t course)
     return course;
 }
 
+uint8_t hud_nav_next_shape(uint8_t main, uint8_t dir)
+{
+    if (!has_maneuver(main)) return HUD_NAV_NO_COURSE;
+    uint8_t course = hud_nav_course(dir);
+    switch (main) {
+    case 0x03: return HUD_NAV_NEXT_FLAG;
+    case 0x0B: return 0;
+    case 0x19: return dir > 128 ? HUD_NAV_NEXT_UTURN_R : HUD_NAV_NEXT_UTURN_L;
+    case 0x0D: case 0x1C:
+        return dir == 128 ? HUD_NAV_NEXT_UTURN_L : course;
+    case 0x0F: case 0x10: case 0x13: case 0x14:
+        return exit_course(main, course);
+    case 0x15: case 0x16: case 0x1A: case 0x1B:
+        return dir == HUD_NAV_NO_COURSE ? HUD_NAV_NO_COURSE : HUD_NAV_NEXT_RING;
+    case 0x1D: return HUD_NAV_NEXT_RING_AHEAD;
+    default: return course;
+    }
+}
+
 const char *hud_nav_instruction(const HudData *d, bool english)
 {
     uint8_t course = hud_nav_course(d->man_dir);
