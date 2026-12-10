@@ -30,11 +30,14 @@ extern "C" {
 #define V_AWV    (1u << 15)  /* awv_warn (pre sense)              */
 #define V_DIM    (1u << 16)  /* dim_*  (Dimmung_01)               */
 #define V_CLOCK  (1u << 19)  /* часы машины свежие (Diagnose_01)  */
+#define V_BCFUEL (1u << 21)  /* bc_fuel_pct (Kombi_03 / BAP_BC)          */
 #define V_RLS    (1u << 22)  /* rls_* (RLS_01 0x5A0)              */
 #define V_WHEEL  (1u << 23)  /* wheel_pct (BCM1_04 0x64F)         */
 #define V_SWA    (1u << 24)  /* swa_* (SWA_01 0x30F)              */
 #define V_GPS    (1u << 25)  /* gps_lat/lon/fix/sat (NavPos_01 0x486, 5 Гц)   */
 #define V_HDG    (1u << 26)  /* gps_hdg_x10, gps_hdop_x10 (NavData_01 0x484, 5 Гц) */
+
+#define HUD_CAN_BC_ID 0x17330F10u
 
 #define BLINK_L_TAKT  0x01
 #define BLINK_R_TAKT  0x02
@@ -114,6 +117,7 @@ typedef struct {
     uint8_t  swa_warn;       /* SWA_01: Warnung — попытка перестроения при машине сбоку: бит0/бит1 */
     uint8_t  wheel_pct;      /* BCM1_04.BCM1_Stellgroesse_Kl_58s — колёсико подсветки 1..100 */
 
+    uint8_t  bc_fuel_pct;   /* Уровень топлива, % */
     uint8_t  rg_active;      /* BAP 0x11: 0 нет, 1 ведётся, 2 пауза     */
     uint8_t  man_main;       /* BAP 0x17 MainElement                    */
     uint8_t  man_dir;        /* BAP 0x17 Direction (360/256 град)       */

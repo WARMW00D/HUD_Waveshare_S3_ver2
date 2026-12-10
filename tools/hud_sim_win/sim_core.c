@@ -412,12 +412,13 @@ void sim_seek_ms(uint32_t pos_ms)
     uint32_t from   = pos_ms > PREROLL_MS ? target - PREROLL_MS : s_fr[0].ts;
     uint32_t i0 = lower_bound(from), i1 = lower_bound(target);
     sim_reset_navigation();
-    /* Полосы могли прийти единожды задолго до точки. Восстанавливаем BAP
+    /* Полосы и топливо могли прийти задолго до точки. Восстанавливаем BAP
        с начала файла, а остальные сигналы — из обычного окна перед точкой. */
     s_map = (int64_t)s_sim + SEEK_GAP_MS - (int64_t)s_fr[0].ts;
     for (uint32_t i = 0; i < i0; ++i) {
         uint32_t id = s_fr[i].id;
-        if (id == (0x17333210u | 0x80000000u) || id == (0x17333211u | 0x80000000u)) feed(&s_fr[i]);
+        if (id == (0x17333210u | 0x80000000u) || id == (0x17333211u | 0x80000000u) ||
+            id == (HUD_CAN_BC_ID | 0x80000000u)) feed(&s_fr[i]);
     }
     for (uint32_t i = i0; i < i1; i++) feed(&s_fr[i]);
     s_pos = i1;

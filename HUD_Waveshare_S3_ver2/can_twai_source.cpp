@@ -71,12 +71,27 @@ static void twai_task(void *)
     uint32_t last_rx = 0, last_chk = 0, last_stat = millis();
     uint32_t frames = 0, gap_max = 0, backlog_max = 0;
     bool link = false;
+#if HUD_LOG_FUEL
+    uint32_t bc_rx = 0, level_rx = 0;
+    int last_level = -1;
+#endif
 
     for (;;) {
         twai_message_t m;
         if (twai_receive(&m, pdMS_TO_TICKS(50)) == ESP_OK) {
-            if (!m.rtr && m.data_length_code <= 8)
+            if (!m.rtr && m.data_length_code <= 8) {
+#if HUD_LOG_FUEL
+                if (m.extd && m.identifier == HUD_CAN_BC_ID) {
+                    ++bc_rx;
+                    if (m.data_length_code >= 3 && (m.data[0] == 0x33 || m.data[0] == 0x43) &&
+                        m.data[1] == 0xDC) {
+                        ++level_rx;
+                        last_level = m.data[2];
+                    }
+                }
+#endif
                 can_decode_frame(m.identifier, m.extd, m.data, m.data_length_code);
+            }
             last_rx = millis();
             frames++;
             hud_src_twai_frame();
@@ -125,6 +140,17 @@ static void twai_task(void *)
                               (unsigned long)st.rx_overrun_count, (unsigned long)st.bus_error_count,
                               (unsigned long)gap_max, (unsigned long)backlog_max);
             }
+#if HUD_LOG_FUEL
+            HudData fuel = {};
+            hud_data_snapshot(&fuel);
+            int pct = (fuel.valid & V_BCFUEL) ? fuel.bc_fuel_pct : -1;
+            int speed = (fuel.valid & V_SPEED) ? fuel.speed_kmh : -1;
+            arduino_printf("[FUEL][TWAI] frames=%lu bc=%lu level=%lu raw=%d pct=%d speed=%d\n",
+                           (unsigned long)frames, (unsigned long)bc_rx, (unsigned long)level_rx,
+                           last_level, pct, speed);
+            bc_rx = level_rx = 0;
+            last_level = -1;
+#endif
             if (HUD_LOG_CAN) hud_data_debug_print(serial_line);
             frames = 0; gap_max = 0; backlog_max = 0;
         }

@@ -28,6 +28,7 @@ OVER = os.path.join(HERE, "Overpass-Medium.ttf")        # цифры миним�
 OVER_SQ = os.path.join(HERE, "Overpass-Medium-sq90.ttf")
 SQUEEZE = 0.90                                          # сжатие цифр по ширине
 INTER_R = os.path.join(HERE, "Inter-Regular-sub.otf")   # единицы (км/ч, м, km, mi, ft), подмножество
+INTER_L = os.path.join(HERE, "Inter-Regular-liters.ttf") # L и л для объёма долива
 INTER_B = os.path.join(HERE, "Inter-Bold-sub.otf")      # расстояние до камеры
 
 # имя файла/символа, --size, символы. Размеры подобраны под прежнюю высоту цифр.
@@ -41,7 +42,7 @@ FONTS = [
     ("hud_font_fullspeed", 228, "0123456789", OVER_SQ),    # скорость во всю высоту
     ("hud_font_mspeed", 140, "0123456789", OVER),   # скорость
     ("hud_font_mdist",  ("dh", 34), "0123456789.,", OVER_SQ), # расстояние до манёвра, заданная скорость ACC
-    ("hud_font_munit22", 22, "кмч/khpim ", INTER_R),         # «км/ч» рядом со скоростью
+    ("hud_font_munit22", 22, "кмч/khpim 0123456789", INTER_R, 4, (INTER_L, "Lл")),
     ("hud_font_munit20", 20, "кмч/khpimft ", INTER_R),       # единицы у расстояния и заданной скорости
     ("hud_font_mcam",   24, "0123456789мmft", INTER_B),      # расстояние до камеры
     # цифры знаков минималистичного режима: размер — максимальный, при котором самая широкая надпись ("10" / "100")
@@ -94,17 +95,19 @@ def digit_size(font, dh):
     g.recalcBounds(f["glyf"])
     return round(dh * f["head"].unitsPerEm / (g.yMax - g.yMin))
 
-def gen(name, size, symbols, font, bpp=4):
+def gen(name, size, symbols, font, bpp=4, extra=None):
     if isinstance(size, tuple): size = digit_size(font, size[1])
     out = os.path.join(SKETCH, name + ".c")
     chars = ["--range", symbols[6:]] if symbols.startswith("range:") else ["--symbols", symbols]
+    if extra:
+        chars += ["--font", extra[0], "--symbols", extra[1]]
     subprocess.run(["lv_font_conv", "--font", font, "--size", str(size), "--bpp", str(bpp),
                     "--format", "lvgl"] + chars + ["-o", out,
                     "--force-fast-kern-format", "--no-prefilter"], check=True, shell=(os.name == "nt"))
     s = open(out, encoding="utf-8").read()
     s = s.replace("#ifdef LV_LVGL_H_INCLUDE_SIMPLE",
                   "#define LV_LVGL_H_INCLUDE_SIMPLE\n#ifdef LV_LVGL_H_INCLUDE_SIMPLE", 1)
-    s = re.sub(r"--font \S*[/\\]([^/\\\s]+\.ttf)", r"--font \1", s)
+    s = re.sub(r"--font \S*[/\\]([^/\\\s]+\.(?:ttf|otf))", r"--font \1", s)
     s = re.sub(r"-o \S*" + name + r"\.c", "-o " + name + ".c", s)
     open(out, "w", encoding="utf-8").write("\n".join(line.rstrip() for line in s.splitlines()).rstrip() + "\n")
     print("ok", name)

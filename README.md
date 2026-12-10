@@ -1,6 +1,6 @@
 # HUD_Waveshare_S3_ver2
 
-Firmware **1.4.8** for the Waveshare ESP32-S3-Touch-LCD-3.49 V2. The default platform is the Audi A4 B9 (MLB-Evo, I-CAN). For MQB (Comfort CAN), select `HUD_PLATFORM_MQB` in `hud_config.h`.
+Firmware **1.4.11** for the Waveshare ESP32-S3-Touch-LCD-3.49 V2. The default platform is the Audi A4 B9 (MLB-Evo, I-CAN). For MQB (Comfort CAN), select `HUD_PLATFORM_MQB` in `hud_config.h`.
 
 [Русская версия](README_ru.md)
 
@@ -35,6 +35,14 @@ Tap the display once at any speed to switch modes. The HUD stores the selected l
 ### Side Assist
 
 Under **Side Assist** in settings, select **Triangles** or **Gradient**. In the gradient mode, the edge on the side where a vehicle is detected glows red and fades toward the center. The corresponding edge flashes during a warning. The HUD remembers the selection and defaults to triangles. In standard mode the triangles sit closer to the lane lines, with a visible gap.
+
+## Fuel to fill up
+
+At a standstill the HUD shows a gray fuel pump and the estimated amount to fill up in liters. The readout is to the left of the speed, on the same baseline and in the same font as the speed unit. The calculation uses the cluster fuel level and `HUD_TANK_L` (54 L by default) in `hud_config.h`.
+
+![Refill readout at a standstill](preview/hud-1.4.9-refill.png)
+
+On MLB-Evo the fuel level comes from the instrument cluster via `Kombi_03` (`0x6B8`). If this value is unavailable, the HUD uses a fresh BAP_BC fuel level when available.
 
 ## Lane guidance when a follow-up maneuver becomes active
 

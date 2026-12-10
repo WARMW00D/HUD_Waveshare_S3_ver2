@@ -29,6 +29,8 @@
 #define TO_AWV     600
 #define TO_DIM     3000
 #define TO_CLOCK   5000
+#define TO_BCFUEL 60000    /* BAP_BC: уровень топлива и heartbeat */
+#define TO_KOMBI_FUEL 5000 /* Kombi_03: период 500 мс, таймаут по K-матрице */
 #define TO_RLS     1500
 #define TO_SWA     1000
 #define TO_GPS     1500    /* NavPos_01 / NavData_01: 5 Гц */
@@ -51,6 +53,7 @@ enum {
     S_AWV = 15,
     S_DIM = 16,
     S_CLOCK = 19,
+    S_BCFUEL = 21,
     S_RLS = 22,
     S_WHEEL = 23,
     S_SWA = 24,
@@ -74,6 +77,7 @@ static const uint32_t s_timeout[S_COUNT] = {
     [S_AWV] = TO_AWV,
     [S_DIM] = TO_DIM,
     [S_CLOCK] = TO_CLOCK,
+    [S_BCFUEL] = TO_BCFUEL,
     [S_RLS] = TO_RLS,
     [S_WHEEL] = TO_WHEEL,
     [S_SWA] = TO_SWA,
@@ -84,6 +88,10 @@ static const uint32_t s_timeout[S_COUNT] = {
 static HudData      s_data;
 static uint32_t     s_last[S_COUNT];
 static uint32_t     s_nav_lanes_at;     /* 0 = никогда / сброшено */
+#if HUD_PLATFORM == HUD_PLATFORM_MLB_EVO
+static uint32_t     s_kombi_fuel_at;
+static uint8_t      s_kombi_fuel_pct;
+#endif
 static portMUX_TYPE s_mux = portMUX_INITIALIZER_UNLOCKED;
 
 uint32_t hud_now_ms(void) { return (uint32_t)(esp_timer_get_time() / 1000); }
@@ -122,6 +130,12 @@ void hud_data_snapshot(HudData *out)
     uint32_t v = 0;
     for (int i = 0; i < S_COUNT; i++)
         if (s_last[i] && (int32_t)(now - s_last[i]) < (int32_t)s_timeout[i]) v |= (1u << i);
+#if HUD_PLATFORM == HUD_PLATFORM_MLB_EVO
+    if (s_kombi_fuel_at && (int32_t)(now - s_kombi_fuel_at) < TO_KOMBI_FUEL) {
+        out->bc_fuel_pct = s_kombi_fuel_pct;
+        v |= V_BCFUEL;
+    }
+#endif
     taskEXIT_CRITICAL(&s_mux);
     out->valid = v;
 }
@@ -279,7 +293,7 @@ typedef struct {
     uint8_t  buf[BAP_BUF_SIZE];
 } BapAsm;
 
-static BapAsm s_bap[2][4];   /* [0x17333210 / 0x17333211][канал] */
+static BapAsm s_bap[3][4];   /* [0x17333210 / 0x17333211 / 0x17330F10][канал] */
 
 static bool bap_lane_header(uint16_t hdr)
 {
@@ -296,7 +310,7 @@ static void clear_route_lanes(void)
             if (bap_lane_header(s_bap[id][ch].hdr)) s_bap[id][ch].busy = false;
 }
 
-/* При перемотке старые поля и незавершённые BAP-сообщения относятся к другому месту лога. */
+/* При перемотке старые показания BAP и незавершённые сообщения относятся к другому месту лога. */
 void hud_data_reset_navigation(void)
 {
     taskENTER_CRITICAL(&s_mux);
@@ -306,6 +320,10 @@ void hud_data_reset_navigation(void)
     s_data.nav_next_street[0] = 0;
     s_data.nav_lane_count = 0;
     s_last[S_MAN] = s_last[S_MDIST] = s_last[S_DEST] = s_last[S_TTE] = 0;
+    s_last[S_BCFUEL] = 0;
+#if HUD_PLATFORM == HUD_PLATFORM_MLB_EVO
+    s_kombi_fuel_at = 0;
+#endif
     memset(s_bap, 0, sizeof s_bap);
     taskEXIT_CRITICAL(&s_mux);
 }
@@ -409,6 +427,15 @@ static void bap_message(uint16_t hdr, const uint8_t *p, uint16_t n)
     uint8_t lsg    = (hdr >> 6) & 0x3F;
     uint8_t fct    = hdr & 0x3F;
     if (opcode != 3 && opcode != 4) return;   /* HeartbeatStatus / Status */
+    if (lsg == 0x0F && fct == 0x1C) {   /* BAP_BC: уровень топлива, как в исходном Waveshare HUD */
+        if (n && p[0] <= 100) {
+            taskENTER_CRITICAL(&s_mux);
+            s_data.bc_fuel_pct = p[0];
+            touch(S_BCFUEL);
+            taskEXIT_CRITICAL(&s_mux);
+        }
+        return;
+    }
     if (lsg != BAP_LSG_NAV) return;
 
 #if HUD_LOG_BAP
@@ -656,6 +683,7 @@ void can_decode_frame(uint32_t id, bool ext, const uint8_t *data, uint8_t dlc)
     if (ext) {
         if (id == 0x17333210) bap_frame(0, data, dlc);
         else if (id == 0x17333211) bap_frame(1, data, dlc);
+        else if (id == HUD_CAN_BC_ID) bap_frame(2, data, dlc);
         return;
     }
 
@@ -674,6 +702,20 @@ void can_decode_frame(uint32_t id, bool ext, const uint8_t *data, uint8_t dlc)
         s_data.speed_kmh = sig(d, 24, 9);
         touch(S_SPEED);
         break;
+#if HUD_PLATFORM == HUD_PLATFORM_MLB_EVO
+    case 0x6B8: { /* Kombi_03: KBI_Tankfuellstand_Prozent, 18|7 */
+        if (dlc != 8) break;
+        uint8_t pct = sig(d, 18, 7);
+        if (pct <= 100) {
+            uint32_t now = hud_now_ms();
+            s_kombi_fuel_pct = pct;
+            s_kombi_fuel_at = now ? now : 1;
+        } else {
+            s_kombi_fuel_at = 0;
+        }
+        break;
+    }
+#endif
 #if HUD_PLATFORM == HUD_PLATFORM_MQB
     case 0x30C: { /* MQB: ACC_02 — заданная скорость 12|10, ×0.32 км/ч (как 0x2A6 на A4), 0x3FF = не задана (проверено на Passat: 60, 70; на Octavia 30/40/60).
                      Статус ACC_Status_Anzeige 61|3 — то же значение, что ACC_14 16|3 на A4: 2 ожидание, 3 активен, 4 перехват

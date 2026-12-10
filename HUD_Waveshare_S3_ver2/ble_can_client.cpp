@@ -74,6 +74,7 @@ static const AclRule ACL[] = {
 #endif
     { ACL_PERMIT,          1000, 0x583,      0x7FF      },  /* ZV_02: двери, багажник  */
     { ACL_PERMIT,             0, 0x65A,      0x7FF      },  /* BCM_01: капот (1 раз/с) */
+    { ACL_PERMIT | ACL_EXT,   0, HUD_CAN_BC_ID, 0x1FFFFFFF }, /* BAP_BC */
     { ACL_PERMIT | ACL_EXT,   0, 0x17333210, 0x1FFFFFFE },  /* BAP Nav FSG ..10/..11   */
 };
 #define ACL_COUNT (sizeof(ACL) / sizeof(ACL[0]))

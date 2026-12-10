@@ -393,6 +393,25 @@ void hud_set_full_speed(bool enabled)
 
 static lv_obj_t *mn_box, *mn_swa_glow_l, *mn_swa_glow_r;
 static lv_obj_t *mn_arrow, *mn_nav_lanes, *mn_street, *mn_instruction, *mn_dist_num, *mn_dist_unit, *mn_follow_arrow, *mn_calc;
+// Маска бензоколонки из исходного Waveshare HUD.
+static const uint8_t img_fuel_icon_map[] = {
+    0x00,0x24,0x45,0x41,0x42,0x42,0x41,0x44,0x2f,0x00,0x00,0x00,0x00,0x02,0x00,0x27,0xea,0xff,0xff,0xff,0xff,0xff,0xff,0xf6,
+    0x3c,0x01,0x66,0x76,0x00,0x04,0x4a,0xff,0xd5,0x9e,0x9f,0x9f,0x9e,0xc6,0xff,0x60,0x0b,0xf8,0xff,0x60,0x00,0x41,0xfe,0x5a,
+    0x00,0x00,0x00,0x00,0x38,0xfe,0x60,0x02,0x46,0xf8,0xfb,0x55,0x42,0xff,0x60,0x08,0x0c,0x0b,0x08,0x41,0xff,0x59,0x00,0x00,
+    0x59,0xfd,0xe1,0x42,0xff,0x56,0x00,0x00,0x00,0x00,0x34,0xff,0x73,0x26,0x1c,0x00,0xf3,0xed,0x45,0xff,0xc5,0x7f,0x81,0x81,
+    0x7f,0xb7,0xff,0xff,0xff,0xf1,0x45,0xe9,0xee,0x47,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xd2,0xd7,0xff,0x73,0xe1,0xf0,
+    0x47,0xff,0xfc,0xfb,0xfb,0xfb,0xfb,0xf8,0xff,0x45,0x65,0xfe,0x6a,0xe2,0xf0,0x47,0xff,0xfe,0xff,0xff,0xff,0xff,0xfb,0xff,
+    0x4f,0x6d,0xff,0x6b,0xe2,0xf0,0x47,0xff,0xfe,0xff,0xff,0xff,0xff,0xfb,0xff,0x4d,0x6c,0xff,0x6d,0xe2,0xee,0x47,0xff,0xfe,
+    0xff,0xff,0xff,0xff,0xfb,0xff,0x4d,0x6c,0xff,0x62,0xdf,0xf6,0x44,0xff,0xfe,0xff,0xff,0xff,0xff,0xfb,0xff,0x4a,0x6d,0xfe,
+    0x9e,0xef,0xcb,0xd2,0xfd,0xfc,0xfd,0xfd,0xfd,0xfd,0xfb,0xfd,0xce,0x52,0xff,0xff,0xff,0x3f,0xff,0xff,0xff,0xff,0xff,0xff,
+    0xff,0xff,0xff,0xff,0x22,0x4b,0x98,0x4f,0x00,0xa5,0xcb,0xca,0xcb,0xcb,0xcb,0xcb,0xc9,0xcb,0xa7,0x0b,0x00,0x00,0x00,0x01,
+};
+static const lv_img_dsc_t img_fuel_icon = {
+    .header.cf = LV_IMG_CF_ALPHA_8BIT, .header.always_zero = 0, .header.reserved = 0,
+    .header.w = 15, .header.h = 16, .data_size = 240, .data = img_fuel_icon_map,
+};
+
+static lv_obj_t *mn_refill_icon, *mn_refill_lbl;
 static lv_obj_t *mn_spd, *mn_spd_unit, *mn_spd_ol[8];   /* mn_spd_ol — красная обводка цифр скорости при превышении */
 static lv_obj_t *mn_sign, *mn_sign_lbl, *mn_sign_end, *mn_sign_car_l, *mn_sign_car_r;
 static lv_obj_t *mn_cam_sq, *mn_cam_disc, *mn_cam_lbl, *mn_cam_eye, *mn_cam_dist;
@@ -736,6 +755,10 @@ static void mn_build(lv_obj_t *scr)
     for (int i = 0; i < 8; i++) mn_spd_ol[i] = mn_label(mn_box, &hud_font_mspeed, C_OVERSPEED);   /* под цифрами */
     mn_spd      = mn_label(mn_box, &hud_font_mspeed, 0xffffff);
     mn_spd_unit = mn_label(mn_box, &hud_font_munit22, MN_UNIT_SPEED);
+    mn_refill_icon = mn_img(mn_box, &img_fuel_icon, 0, 0, MN_UNIT_SPEED);
+    mn_refill_lbl = mn_label(mn_box, &hud_font_munit22, MN_UNIT_SPEED);
+    vis(mn_refill_icon, false);
+    vis(mn_refill_lbl, false);
 
     /* знак: красное кольцо, белое поле; конец ограничения — серая диагональ; «обгон запрещён» — две машины */
     mn_sign = mn_disc(mn_box, MN_SIGN_D, 6, MN_SPD_CX - MN_SIGN_D / 2, MN_SIGN_Y);
@@ -1027,8 +1050,11 @@ static void mn_update(const HudData *d, uint32_t now, const MinCtx *c)
         else vis(mn_calc, false);
     }
 
-    /* ---- центр: скорость, «км/ч», знак / камера ---- */
+    /* ---- центр: скорость, «км/ч», долив, знак / камера ---- */
     {
+        bool refill = (d->valid & (V_SPEED | V_BCFUEL)) == (V_SPEED | V_BCFUEL) && d->speed_kmh == 0;
+        vis(mn_refill_icon, refill);
+        vis(mn_refill_lbl, refill);
         if (d->valid & V_SPEED) {
             snprintf(buf, sizeof buf, "%u", spd(d->speed_kmh));
             const lv_font_t *font = full_speed ? &hud_font_fullspeed : &hud_font_mspeed;
@@ -1061,13 +1087,17 @@ static void mn_update(const HudData *d, uint32_t now, const MinCtx *c)
                 }
                 vis(mn_spd_ol[i], c->ov_opa > 0);
             }
-            if (full_speed) {
-                vis(mn_spd_unit, false);
-            } else {
-                const char *unit = g_units == HUD_UNITS_MI ? "mph" : tx->kmh;
-                int top = MN_SPD_BASE - mn_ink_ascent(&hud_font_mspeed, buf);
-                int unit_base = top + mn_ink_ascent(&hud_font_munit22, unit);
-                mn_text_at(mn_spd_unit, &hud_font_munit22, unit, left + w + 10, unit_base);
+            const char *unit = g_units == HUD_UNITS_MI ? "mph" : tx->kmh;
+            int unit_base = base - mn_ink_ascent(font, buf) + mn_ink_ascent(&hud_font_munit22, unit);
+            if (full_speed) vis(mn_spd_unit, false);
+            else mn_text_at(mn_spd_unit, &hud_font_munit22, unit, left + w + 10, unit_base);
+
+            if (refill) {
+                unsigned liters = (HUD_TANK_L * (100u - d->bc_fuel_pct) + 50u) / 100u;
+                snprintf(buf, sizeof buf, "%u %s", liters, g_lang == HUD_LANG_EN ? "L" : "л");
+                int x = left - 18 - mn_text_w(&hud_font_munit22, buf);
+                mn_text_at(mn_refill_lbl, &hud_font_munit22, buf, x, unit_base);
+                lv_obj_set_pos(mn_refill_icon, x - 5 - img_fuel_icon.header.w, unit_base - img_fuel_icon.header.h);
             }
         } else {
             vis(mn_spd, false);
